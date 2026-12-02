@@ -151,7 +151,7 @@ h2{font-size:20px;margin:28px 0 8px}
 <li><span class="sw" style="background:#7F77DD"></span><div><b>Trigger.</b> The turbo only fires if the driver presses the pedal at least a little. If effort drops below that, there's no breath to boost, so the car drops from boosted speed straight to zero: a cliff instead of a slope.</div></li>
 <li><span class="sw" style="background:#4b524d"></span><div><b>Room before a stall.</b> The turbo keeps blowing CO2 down, so at rest the driver cruises with a lighter foot, closer to the point where they let off completely. The bigger the delta, the less room.</div></li>
 <li><span class="sw" style="background:#85B7EB"></span><div><b>The road = EPAP</b>, same as on ASV: enough of it and the potholes are paved over.</div></li>
-<li><span class="sw" style="background:#D4537E"></span><div><b>Backup rate</b> (ST mode): if the car stalls, the machine gives timed breaths (boings) so the stall never lasts long enough to score. The wobble is still there underneath.</div></li>
+<li><span class="sw" style="background:#D4537E"></span><div><b>Backup rate</b> (ST mode): if the car stalls, the machine gives timed breaths (boings) so the stall never lasts long enough to score. But each rescue breath gets the full delta, which blows CO2 back down, and the machine's timing often collides with the driver's own effort coming back. That clash is a flinch that never shows up as an event.</div></li>
 <li><span class="sw" style="border:2px dashed #7F77DD"></span><div><b>Ghost car</b>: what the driver sees, a moment late, same as the open road.</div></li>
 </ul>
 
@@ -163,7 +163,7 @@ h2{font-size:20px;margin:28px 0 8px}
 <li>Set <b>Delta</b> to 0. That's the open road with a paved surface, a CPAP-ish baseline.</li>
 <li>Step it up through 1, 2, 3 (EPR range), then 5, 7.5 and 10. Watch <b>Room before a stall</b> shrink and <b>Time stalled</b> climb, even though loop gain hasn't changed.</li>
 <li>Push <b>Lead foot</b> to about 1.8, so the car already stalls with no delta. Every step of delta still makes each stall longer: more help, more damage.</li>
-<li>Turn on the <b>BUR bumper</b>. Centrals turn into boings, and the scoreboard looks cleaner, but the trace still waves.</li>
+<li>With <b>Lead foot</b> around 1.8, turn on the <b>BUR bumper</b>. Centrals drop to zero and the scoreboard looks clean, but the trace still waves and <b>Arousals</b> keep climbing, about one for every two boings: rescued, but fried. (At gentler settings the bumper genuinely helps a lot. It's the high loop gain driver it can't fix.)</li>
 <li>Flip to <a href="#asv">On ASV</a>: the front and back cars push against the wobble instead of with it.</li>
 </ol>
 <a class="jump" href="#no-pap">Take the machine away entirely: open road →</a>
@@ -351,7 +351,7 @@ const H=130,TH=80,c=W/2,CY=56,S=90,DUR=0.7,HYP=0.7,h=1/120,N=256,TN=360,VMAX=2.6
 sizers.push(()=>{fit(cv,ctx,H);fit(tv,tx,TH);});ro.observe(cv);ro.observe(tv);
 // fixed-size ring buffers: CO2 deviation and ventilation at fixed step h, display trace at 30 Hz
 const ch=new Float32Array(N),vh=new Float32Array(N).fill(1),tr=new Float32Array(TN).fill(1),trS=new Uint8Array(TN);
-let idx=0,ti=0,tacc=0,acc=0,co2=0,noise=0,surge=0,arCool=0,obs=false,obsT=0,obsCounted=false,stT=0,stCounted=false,hyT=0,hyCounted=false,buT=0,buCounted=false,machine=false;
+let idx=0,ti=0,tacc=0,acc=0,co2=0,noise=0,surge=0,arCool=0,obs=false,obsT=0,obsCounted=false,stT=0,stCounted=false,hyT=0,hyCounted=false,buT=0,buCounted=false,machine=false,wasMachine=false,flX=0;
 let stF=0,stAcc=0,stN=0,nC=0,nO=0,nH=0,nA=0,nB=0,pots=[],last=performance.now(),dist=0,V=1,drv=1,flA=0,flP=0,swT=0,swD=1,flS=0,flH=0,flB=0;
 const pal=v=>v<0.25?'sturdy':v<0.55?'average':v<0.8?'floppy':'jelly';
 const lab={co:pal,at:v=>v<0.35?'jumpy':v<0.65?'average':'unbothered',mu:v=>v<0.35?'weak':v<0.65?'ok':'strong',cg:v=>v.toFixed(1),pg:v=>v.toFixed(2),d:v=>v.toFixed(2)+' s',
@@ -377,7 +377,7 @@ function verdict(){const s=[],lg=q.LG;
   else s.push('Delta '+q.ps+': every breath the driver starts gets the same push, up or down the wave. The turbo blows CO2 down, so there\'s only '+Math.round(q.room*100)+'% of room before the driver lets off completely, down from '+Math.round(q.room0*100)+'% with no machine.');
   if(q.ps>0)s.push('When effort dips under the trigger the turbo cuts out too, so the car falls from '+Math.round((TRIG+q.psV)*100)+'% speed straight to a stall.');
   if(q.ep<q.need)s.push('EPAP '+q.ep+' is below the '+q.need.toFixed(1)+' this airway needs: potholes.');
-  if(q.bur)s.push('Backup rate on: stalls get timed breaths (boings) before they score, but the wobble underneath is untouched.');
+  if(q.bur)s.push('Backup rate on: stalls get timed breaths (boings) before they score. But each rescue breath carries the full delta, pushing CO2 back down, and they often land just as the driver\'s own effort comes back. That clash is a flinch. Watch arousals climb while the scoreboard stays clean.');
  }
  if(lg<0.7)s.push('Loop gain under 0.7: bumps fade within a cycle or two.');
  else if(lg<1)s.push('Loop gain just under 1: stable, but every bump rings for a while.');
@@ -405,9 +405,12 @@ function step(){
  machine=false;
  if(obs)V=(d+q.psV)*0.15;
  else if(stalled){
-  if(q.bur){buT+=h;if(buT>=BUW){V=0.5;machine=true;if(!buCounted){buCounted=true;nB++;flB=0.4;}}else V=0;}
+  if(q.bur){buT+=h;if(buT>=BUW){V=0.3+q.psV*1.5;machine=true;if(!buCounted){buCounted=true;nB++;flB=0.4;}}else V=0;}
   else V=0;}
- else{V=d+q.psV;buT=0;buCounted=false;}
+ else{V=d+q.psV;buT=0;buCounted=false;
+  // own effort returns into machine-timed breaths: asynchrony, often a small arousal
+  if(wasMachine&&arCool<=0&&Math.random()<0.55*(1-0.5*q.at)){arouse();flX=0.5;}}
+ wasMachine=machine;
  V=Math.min(VMAX,V);
  co2+=q.pg*(1-V)*h;co2=Math.max(-1.5,Math.min(1.5,co2));
  if(!obs&&cs>q.arT+0.4&&arCool<=0)arouse();
@@ -431,7 +434,7 @@ function frame(now){requestAnimationFrame(frame);const dtR=(now-last)/1000;last=
   if(Math.random()<q.mu*(0.25+0.75*Math.min(1,drv/1.3))){swT=0.5;swD=Math.random()<0.5?1:-1;}
   else{obs=true;obsT=0;obsCounted=false;}}}
  if(pots.length&&pots[0].px<=-10)pots=pots.filter(p=>p.px>-10);
- swT=Math.max(0,swT-dt);flA=Math.max(0,flA-dt);flP=Math.max(0,flP-dt);flS=Math.max(0,flS-dt);flH=Math.max(0,flH-dt);flB=Math.max(0,flB-dt);
+ swT=Math.max(0,swT-dt);flA=Math.max(0,flA-dt);flP=Math.max(0,flP-dt);flS=Math.max(0,flS-dt);flH=Math.max(0,flH-dt);flB=Math.max(0,flB-dt);flX=Math.max(0,flX-dt);
  const sy=swT>0?-Math.sin(swT/0.5*Math.PI)*11*swD:0;
  ctx.clearRect(0,0,W,H);
  if(bi&&q.rate<0.1){ctx.fillStyle='#85B7EB';ctx.globalAlpha=0.18;ctx.fillRect(0,40,W,52);ctx.globalAlpha=1;}
@@ -454,7 +457,7 @@ function frame(now){requestAnimationFrame(frame);const dtR=(now-last)/1000;last=
  if(bi&&q.psV>0&&!stalled){const L=8+q.psV*40,fy=CY+sy+12;ctx.fillStyle='#E8833A';ctx.globalAlpha=0.85;ctx.beginPath();ctx.moveTo(mbx-22,fy-6);ctx.lineTo(mbx-22-L,fy);ctx.lineTo(mbx-22,fy+6);ctx.fill();ctx.globalAlpha=1;}
  car(ctx,H,mbx,CY+sy+(obs?2:0),stalled&&!machine?C.muted:'#7F77DD','meatbag',flA>0||flP>0||flS>0||flH>0);
  if(q.bur){ctx.fillStyle='#D4537E';ctx.beginPath();ctx.arc(mbx-25,CY+sy+12,flB>0?9:6,0,7);ctx.fill();}
- if(flS>0)word(ctx,'central',mbx,'#E24B4A');else if(flP>0)word(ctx,'obstructive',mbx,'#E24B4A');else if(flB>0)word(ctx,'boing',mbx,'#D4537E');else if(flH>0)word(ctx,'hypopnea',mbx,'#E24B4A');
+ if(flS>0)word(ctx,'central',mbx,'#E24B4A');else if(flP>0)word(ctx,'obstructive',mbx,'#E24B4A');else if(flX>0)word(ctx,'clash: flinch',mbx,'#BA7517');else if(flB>0)word(ctx,'boing',mbx,'#D4537E');else if(flH>0)word(ctx,'hypopnea',mbx,'#E24B4A');
  else if(flA>0)word(ctx,'flinch!',mbx,'#BA7517');else if(obs)word(ctx,'stuck',mbx,'#BA7517');else if(machine)word(ctx,'backup breath',mbx,'#D4537E');else if(stalled)word(ctx,bi&&q.psV>0?'no trigger: stall':'stall',mbx,C.sec);else if(swT>0)word(ctx,'swerve',mbx,'#1D9E75');
  ctx.fillStyle=C.sec;ctx.font='10px Overpass,sans-serif';ctx.textAlign='right';ctx.fillText('dashed = what the driver sees',W-8,16);
  tx.clearRect(0,0,W,TH);const y=v=>TH-8-(Math.min(v,VMAX)/VMAX)*(TH-16);
