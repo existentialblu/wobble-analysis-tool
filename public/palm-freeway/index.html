@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The PALM Freeway</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful teaching toy, plain-spoken, a bit silly
+   IDEA: a highway sign plus the road it points at
+   PICTURE: the live freeway canvas, top of page
+   COLOUR and TYPE: highway-sign green, asphalt grey, Overpass (signage face)
+   LAYOUT: one calm column, toy first, controls, then the key */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f2,#121513);--ink:light-dark(#1a1d1b,#e8ebe8);
+--sign:#0f6b45;--signInk:#fff;
+--surface-1:light-dark(#e3e6e1,#1d221f);--bg-neutral:light-dark(#e9ece8,#222824);
+--text-secondary:light-dark(#4b524d,#aab3ad);--text-muted:light-dark(#7d857f,#6f7872);
+--border-strong:light-dark(#9aa29c,#5a625c);--radius:10px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:640px;margin:0 auto;padding:20px max(4vw,14px) 48px}
+.signh{background:var(--sign);color:var(--signInk);border-radius:12px;padding:14px 18px;border:3px solid var(--signInk);outline:2px solid var(--sign);margin:4px 2px 12px}
+.signh h1{margin:0;font-size:clamp(28px,7vw,40px);line-height:1.05;font-weight:800}
+.signh p{margin:4px 0 0;font-size:15px;opacity:.92}
+.tabs{display:flex;gap:8px;margin:0 0 14px}
+.tabs a{flex:1;text-align:center;text-decoration:none;font-weight:600;font-size:15px;padding:10px 8px;border-radius:8px;border:2px solid var(--sign);color:var(--ink);min-height:44px}
+.tabs a[aria-current=page]{background:var(--sign);color:#fff}
+.tabs a:focus-visible{outline:3px solid #d9a400;outline-offset:2px}
+.view[hidden]{display:none}
+canvas{width:100%;display:block;border-radius:12px;background:var(--surface-1)}
+.road{height:130px}.trace{height:80px;margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stat{background:var(--bg-neutral);border-radius:var(--radius);padding:8px 10px}
+.stat p{margin:0;font-size:13px;color:var(--text-secondary)}
+.stat b{font-size:22px;font-weight:600}
+.grp{font-size:13px;color:var(--text-muted);margin:14px 0 6px;font-weight:600}
+.row{display:flex;align-items:center;gap:10px;margin:0 0 8px;min-height:36px}
+.row label{font-size:14px;color:var(--text-secondary);min-width:84px}
+.row input[type=range]{flex:1;accent-color:var(--sign);height:28px}
+.row span{font-size:14px;font-weight:600;min-width:70px;text-align:right}
+button{font:inherit;font-size:14px;font-weight:600;background:var(--sign);color:#fff;border:0;border-radius:8px;padding:8px 16px;min-height:40px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #d9a400;outline-offset:2px}
+.verdict{font-size:15px;color:var(--text-secondary);margin:10px 0 0;line-height:1.5;background:var(--bg-neutral);border-radius:var(--radius);padding:10px 12px}
+.lg{display:flex;align-items:baseline;gap:10px;margin:10px 0 0;font-size:14px;color:var(--text-secondary)}
+.lg b{font-size:26px;color:var(--ink)}
+h2{font-size:20px;margin:28px 0 8px}
+.key{list-style:none;padding:0;margin:0}
+.key li{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--bg-neutral)}
+.sw{flex:none;width:14px;height:14px;border-radius:4px;transform:translateY(2px)}
+.try li{margin:0 0 6px}
+.fine{font-size:13px;color:var(--text-muted);margin-top:24px}
+.wat-home-nav{margin:0 2px 10px;font-size:14px}.wat-home-link{color:var(--sign);font-weight:600;text-underline-offset:3px}
+.jump{display:block;margin-top:18px;font-weight:600;color:var(--sign)}
+:root[data-theme=dark] .jump{color:#5fc896}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .jump{color:#5fc896}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="wat-home-nav" aria-label="WAT navigation"><a class="wat-home-link" href="https://wobble-analysis-tool.xyz/">← Back to WAT</a></nav>
+<div class="signh"><h1>The PALM Freeway</h1><p id="sub">Breathing on ASV, explained with three cars and a pothole problem</p></div>
+<nav class="tabs" aria-label="Views"><a href="#asv" id="tA">On ASV</a><a href="#bilevel" id="tB">Fixed delta</a><a href="#no-pap" id="tN">No PAP</a></nav>
+
+<!-- ============ ASV VIEW ============ -->
+<section class="view" id="vA">
+<canvas id="road" class="road" aria-label="Animated freeway: the meatbag car wobbles between a front car (PS max) and a back car (PS min)"></canvas>
+<canvas id="atrace" class="trace" aria-label="Breathing trace for the last twelve seconds"></canvas>
+<div class="stats">
+<div class="stat"><p>Scored events</p><b id="sEv">0</b></div>
+<div class="stat"><p>Arousals</p><b id="sAr">0</b></div>
+<div class="stat"><p>Dodges</p><b id="sDg">0</b></div>
+<div class="stat"><p>Boings</p><b id="sBo">0</b></div>
+</div>
+
+<p class="grp">The meatbag (PALM traits)</p>
+<div class="row"><label for="coll">Airway</label><input type="range" id="coll" min="0" max="1" step="0.05" value="0.1"><span id="collO">sturdy</span></div>
+<div class="row"><label for="arth">Arousal thr.</label><input type="range" id="arth" min="0" max="1" step="0.05" value="0.5"><span id="arthO">average</span></div>
+<div class="row"><label for="gain">Loop gain</label><input type="range" id="gain" min="0.2" max="1" step="0.05" value="0.7"><span id="gainO">0.70</span></div>
+<div class="row"><label for="mus">Muscle</label><input type="range" id="mus" min="0" max="1" step="0.05" value="0.6"><span id="musO">ok</span></div>
+<p class="grp">The machine</p>
+<div class="row"><label for="epap">EPAP</label><input type="range" id="epap" min="4" max="15" step="0.2" value="5.2"><span id="epapO">5.2</span></div>
+<div class="row"><label for="pmax">PS max</label><input type="range" id="pmax" min="4" max="15" step="0.5" value="10"><span id="pmaxO">10</span></div>
+<div class="row"><label for="pmin">PS min</label><input type="range" id="pmin" min="0" max="6" step="0.5" value="1"><span id="pminO">1</span></div>
+<div class="row"><label for="bur">Backup rate</label><input type="checkbox" id="bur" style="width:22px;height:22px;accent-color:#D4537E"><span style="font-weight:400;color:var(--text-secondary);text-align:left;flex:1">rubber BUR bumper</span><button id="reset">Reset</button></div>
+<p id="verdict" class="verdict"></p>
+
+<h2>What you're looking at</h2>
+<ul class="key">
+<li><span class="sw" style="background:#7F77DD"></span><div><b>The meatbag</b> (middle car): your breathing. Speeding up and slowing down is ventilation rising and falling. The dashed bubble around it is how jumpy it is: a big bubble flinches (wakes) easily.</div></li>
+<li><span class="sw" style="background:#1D9E75"></span><div><b>Front car = PS max</b>: the most help the machine can give. If the meatbag runs up on it, the machine is out of room.</div></li>
+<li><span class="sw" style="background:#D85A30"></span><div><b>Back car = PS min</b>: the floor. Set it too high and it rides the meatbag's bumper even when nothing's wrong.</div></li>
+<li><span class="sw" style="background:#85B7EB"></span><div><b>The road = EPAP</b>: too little and there are potholes (airway collapse); way too much and it gets slick (wider wobble, swallowed air).</div></li>
+<li><span class="sw" style="background:#D4537E"></span><div><b>The pink bumper = backup rate</b>: if the meatbag stalls too long, it gets a boing before the dip counts as an event.</div></li>
+<li><span class="sw" style="background:#E24B4A"></span><div><b>Red dotted line</b>: the scoring line. A slowdown only counts if the meatbag stays behind it until the little red timer fills.</div></li>
+<li><span class="sw" style="background:#7F77DD"></span><div><b>Breathing trace</b> (under the road): the last 12 seconds of the meatbag's speed, drawn as a breathing wave. The faint green lines mark where the front and back cars are, so you can see the wave squeezed between them, and compare it with the Fixed delta and No PAP tabs.</div></li>
+<li><span class="sw" style="background:#7F77DD;opacity:.5"></span><div><b>Drive meter</b> (top left): how alert the meatbag is. Its swerving muscles work best when drive is high, so dodges fail in the slow part of each wave.</div></li>
+</ul>
+
+<h2>PALM in one breath</h2>
+<p><b>P</b>: how collapsible the airway is (Airway slider). <b>A</b>: how easily you wake from a breathing disturbance (Arousal threshold). <b>L</b>: loop gain, how hard your breathing controller over-corrects, which makes the wobble. <b>M</b>: how well your airway muscles stiffen to dodge a collapse (Muscle).</p>
+
+<h2>Try this</h2>
+<ol class="try">
+<li>Push <b>Loop gain</b> all the way up and drop <b>PS max</b> to about 6, so the slowdowns reach the red line.</li>
+<li>Set <b>Arousal thr.</b> to <i>unbothered</i>: the timer fills and dips get scored.</li>
+<li>Now set it to <i>jumpy</i>: the meatbag flinches first, so you get arousals instead of scored events, and every flinch makes the wobble worse.</li>
+<li>Turn on the <b>BUR bumper</b>: the boing beats them both.</li>
+<li>Bring <b>PS min</b> up high and watch the back car start tailgating.</li>
+</ol>
+<p>The point: the same dip can end up scored, logged as an arousal, or quietly boinged, depending on what fires first.</p>
+<a class="jump" href="#bilevel">Same meatbag on bilevel with a fixed delta →</a>
+<a class="jump" href="#no-pap" style="margin-top:8px">Where does the wobble come from? Take the machine away: open road →</a>
+</section>
+
+<!-- ============ FIXED DELTA VIEW ============ -->
+<section class="view" id="vB" hidden>
+<canvas id="broad" class="road" aria-label="Animated road: the meatbag drives with a fixed turbo boost on every breath it starts"></canvas>
+<canvas id="btrace" class="trace" aria-label="Breathing trace for the last twelve seconds"></canvas>
+<div class="stats">
+<div class="stat"><p>Centrals (stalls)</p><b id="bC">0</b></div>
+<div class="stat"><p>Obstructive</p><b id="bO">0</b></div>
+<div class="stat"><p>Boings</p><b id="bH">0</b></div>
+<div class="stat"><p>Arousals</p><b id="bA">0</b></div>
+</div>
+<div class="lg">Toy loop gain <b id="bLG">0.89</b><span id="bLGt">rings after bumps</span></div>
+<div class="lg">Room before a stall <b id="bHR">50%</b><span id="bHRt">vs 71% with no machine</span></div>
+<div class="lg">Time stalled <b id="bST">0%</b><span>last ~30 seconds</span></div>
+
+<p class="grp">The machine</p>
+<div class="row"><label for="bep">EPAP</label><input type="range" id="bep" min="4" max="15" step="0.2" value="8"><span id="bepO">8</span></div>
+<div class="row"><label for="bps">Delta (PS)</label><input type="range" id="bps" min="0" max="10" step="0.5" value="5"><span id="bpsO">5</span></div>
+<div class="row"><label for="bbur">Backup rate</label><input type="checkbox" id="bbur" style="width:22px;height:22px;accent-color:#D4537E"><span style="font-weight:400;color:var(--text-secondary);text-align:left;flex:1">rubber BUR bumper (ST mode)</span></div>
+<p class="grp">Loop gain, in three parts</p>
+<div class="row"><label for="bcg">Lead foot</label><input type="range" id="bcg" min="0.5" max="4" step="0.1" value="1.4"><span id="bcgO">1.4</span></div>
+<div class="row"><label for="bpg">Twitchy car</label><input type="range" id="bpg" min="0.5" max="2" step="0.05" value="1"><span id="bpgO">1.00</span></div>
+<div class="row"><label for="bd">Speedo lag</label><input type="range" id="bd" min="0.4" max="1.6" step="0.05" value="1"><span id="bdO">1.00 s</span></div>
+<p class="grp">The rest of PALM</p>
+<div class="row"><label for="bco">Airway</label><input type="range" id="bco" min="0" max="1" step="0.05" value="0.3"><span id="bcoO">average</span></div>
+<div class="row"><label for="bat">Arousal thr.</label><input type="range" id="bat" min="0" max="1" step="0.05" value="0.5"><span id="batO">average</span></div>
+<div class="row"><label for="bmu">Muscle</label><input type="range" id="bmu" min="0" max="1" step="0.05" value="0.6"><span id="bmuO">ok</span></div>
+<div class="row"><span style="flex:1"></span><button id="bkick">Bump it</button><button id="breset">Reset</button></div>
+<p id="bverdict" class="verdict"></p>
+
+<h2>What you're looking at</h2>
+<ul class="key">
+<li><span class="sw" style="background:#E8833A"></span><div><b>The turbo = fixed delta.</b> Every breath the driver starts gets the same extra push, whatever the wobble is doing. It pushes just as hard on the way up as on the way down. Compare ASV, where the cars move against the wobble.</div></li>
+<li><span class="sw" style="background:#7F77DD"></span><div><b>Trigger.</b> The turbo only fires if the driver presses the pedal at least a little. If effort drops below that, there's no breath to boost, so the car drops from boosted speed straight to zero: a cliff instead of a slope.</div></li>
+<li><span class="sw" style="background:#4b524d"></span><div><b>Room before a stall.</b> The turbo keeps blowing CO2 down, so at rest the driver cruises with a lighter foot, closer to the point where they let off completely. The bigger the delta, the less room.</div></li>
+<li><span class="sw" style="background:#85B7EB"></span><div><b>The road = EPAP</b>, same as on ASV: enough of it and the potholes are paved over.</div></li>
+<li><span class="sw" style="background:#D4537E"></span><div><b>Backup rate</b> (ST mode): if the car stalls, the machine gives timed breaths (boings) so the stall never lasts long enough to score. The wobble is still there underneath.</div></li>
+<li><span class="sw" style="border:2px dashed #7F77DD"></span><div><b>Ghost car</b>: what the driver sees, a moment late, same as the open road.</div></li>
+</ul>
+
+<h2>Why fixed delta can make centrals worse</h2>
+<p>A fixed delta is great for a weak engine: someone who doesn't breathe enough gets a steady boost. For a high loop gain driver, though, it adds help in phase with the wobble. It blows CO2 down toward the stall point, and when effort fades it cuts out completely instead of catching the fall. ASV does the opposite: more help when breathing drops, less when it surges.</p>
+
+<h2>Try this</h2>
+<ol class="try">
+<li>Set <b>Delta</b> to 0. That's the open road with a paved surface, a CPAP-ish baseline.</li>
+<li>Step it up through 1, 2, 3 (EPR range), then 5, 7.5 and 10. Watch <b>Room before a stall</b> shrink and <b>Time stalled</b> climb, even though loop gain hasn't changed.</li>
+<li>Push <b>Lead foot</b> to about 1.8, so the car already stalls with no delta. Every step of delta still makes each stall longer: more help, more damage.</li>
+<li>Turn on the <b>BUR bumper</b>. Centrals turn into boings, and the scoreboard looks cleaner, but the trace still waves.</li>
+<li>Flip to <a href="#asv">On ASV</a>: the front and back cars push against the wobble instead of with it.</li>
+</ol>
+<a class="jump" href="#no-pap">Take the machine away entirely: open road →</a>
+</section>
+
+<!-- ============ NO PAP VIEW ============ -->
+<section class="view" id="vN" hidden>
+<canvas id="nroad" class="road" aria-label="Animated open road: the meatbag drives alone, steering by a delayed speedometer; a ghost car shows the delayed reading"></canvas>
+<canvas id="ntrace" class="trace" aria-label="Breathing trace for the last twelve seconds"></canvas>
+<div class="stats">
+<div class="stat"><p>Centrals (stalls)</p><b id="nC">0</b></div>
+<div class="stat"><p>Obstructive</p><b id="nO">0</b></div>
+<div class="stat"><p>Hypopneas</p><b id="nH">0</b></div>
+<div class="stat"><p>Arousals</p><b id="nA">0</b></div>
+</div>
+<div class="lg">Toy loop gain <b id="nLG">0.89</b><span id="nLGt">rings after bumps</span></div>
+<div class="lg">Time stalled <b id="nST">0%</b><span>last ~30 seconds</span></div>
+
+<p class="grp">Loop gain, in three parts</p>
+<div class="row"><label for="ncg">Lead foot</label><input type="range" id="ncg" min="0.5" max="4" step="0.1" value="1.4"><span id="ncgO">1.4</span></div>
+<div class="row"><label for="npg">Twitchy car</label><input type="range" id="npg" min="0.5" max="2" step="0.05" value="1"><span id="npgO">1.00</span></div>
+<div class="row"><label for="nd">Speedo lag</label><input type="range" id="nd" min="0.4" max="1.6" step="0.05" value="1"><span id="ndO">1.00 s</span></div>
+<p class="grp">The rest of PALM</p>
+<div class="row"><label for="nco">Airway</label><input type="range" id="nco" min="0" max="1" step="0.05" value="0.3"><span id="ncoO">average</span></div>
+<div class="row"><label for="nat">Arousal thr.</label><input type="range" id="nat" min="0" max="1" step="0.05" value="0.5"><span id="natO">average</span></div>
+<div class="row"><label for="nmu">Muscle</label><input type="range" id="nmu" min="0" max="1" step="0.05" value="0.6"><span id="nmuO">ok</span></div>
+<div class="row"><span style="flex:1"></span><button id="nkick">Bump it</button><button id="nreset">Reset</button></div>
+<p id="nverdict" class="verdict"></p>
+
+<h2>What you're looking at</h2>
+<ul class="key">
+<li><span class="sw" style="background:#7F77DD"></span><div><b>The meatbag</b>, alone. No machine, no front or back car. Further right is breathing more, further left is breathing less.</div></li>
+<li><span class="sw" style="border:2px dashed #7F77DD"></span><div><b>The ghost car</b> is what the driver can see: where the meatbag was a moment ago. Your brain only senses CO2 after blood carries it from the lungs to the chemoreceptors, so it steers by an old reading.</div></li>
+<li><span class="sw" style="background:#4b524d"></span><div><b>Stall</b>: the meatbag stops completely, a central apnea. It happens when the driver thinks it's been going way too fast and lets off the gas entirely. A heavier lead foot puts the stall point closer to cruising speed.</div></li>
+<li><span class="sw" style="background:#E24B4A"></span><div><b>Red dotted line</b>: the scoring line. Below it long enough is a hypopnea (or a central, if stalled).</div></li>
+<li><span class="sw" style="background:#BA7517"></span><div><b>Potholes</b>: bare asphalt now, with no EPAP to pave it. A hit pins the car slow even with the pedal floored (obstructive). It ends when the muscles push the car out or the driver flinches awake.</div></li>
+<li><span class="sw" style="background:#E6A23C"></span><div><b>Flinch</b> (arousal): a big jolt forward, a few hard breaths. Then the late reading catches up, and the driver brakes, often into a stall.</div></li>
+</ul>
+
+<h2>Loop gain, in three parts</h2>
+<p><b>Lead foot</b> is controller gain: how hard your brain reacts to a CO2 change. <b>Twitchy car</b> is plant gain: how much each breath actually changes CO2 (lower lung volume makes it twitchier). <b>Speedo lag</b> is the circulatory delay. Multiply them together and you get the toy's loop gain. Under 1, wobbles die out. Over 1, they feed themselves: stop-and-go waves with nothing in the road, like a phantom traffic jam.</p>
+
+<h2>Try this</h2>
+<ol class="try">
+<li>Leave it alone and press <b>Bump it</b>: the wobble rings a few times, then settles.</li>
+<li>Slide <b>Speedo lag</b> up toward 1.4. You haven't changed how the driver reacts, only how late they find out, and now the waves keep going on their own.</li>
+<li>Set it back and push <b>Lead foot</b> up instead: the stall line creeps toward cruising speed and centrals start.</li>
+<li>Set <b>Arousal thr.</b> to <i>jumpy</i> and <b>Airway</b> to <i>floppy</i>: every pothole becomes a flinch, every flinch an overshoot, every overshoot a stall. The obstructive and central problems feed each other.</li>
+<li>Now flip to <a href="#bilevel">Fixed delta</a> and <a href="#asv">On ASV</a>, and compare what each machine does to the same wobble.</li>
+</ol>
+<a class="jump" href="#bilevel">Add a fixed-delta machine →</a>
+<a class="jump" href="#asv" style="margin-top:8px">← Back to the meatbag on ASV</a>
+</section>
+
+<p class="fine">A teaching toy, not a medical model. Timings are squished: a cycle that takes about a minute in real life takes about 4 seconds here.</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+let view='asv';
+const subs={asv:'Breathing on ASV, explained with three cars and a pothole problem',bilevel:'Bilevel with a fixed delta: a turbo that boosts every breath the same, whichever way the wobble is going',nopap:'High loop gain with no machine: one car, a laggy speedometer, and an open road'};
+const V3={asv:['vA','tA'],bilevel:['vB','tB'],nopap:['vN','tN']};
+function route(){view=location.hash==='#no-pap'?'nopap':location.hash==='#bilevel'?'bilevel':'asv';
+for(const k in V3){$(V3[k][0]).hidden=k!==view;$(V3[k][1]).toggleAttribute('aria-current',false);}
+$(V3[view][1]).setAttribute('aria-current','page');
+$('sub').textContent=subs[view];
+requestAnimationFrame(()=>{sizeAll();});scrollTo(0,0);}
+addEventListener('hashchange',route);
+
+let C={};
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const res=v=>{probe.style.color='var('+v+')';return getComputedStyle(probe).color||'#888';};
+function readColours(){C={border:res('--border-strong'),muted:res('--text-muted'),sec:res('--text-secondary'),neu:res('--bg-neutral')};}
+readColours();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readColours);
+new MutationObserver(readColours).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+const W=380;
+const sizers=[];
+function fit(cv,ctx,H){const r=cv.getBoundingClientRect();if(!r.width)return;const d=devicePixelRatio||1;cv.width=r.width*d;cv.height=H*d;ctx.setTransform(d*r.width/W,0,0,d,0,0);}
+function sizeAll(){for(const f of sizers)f();}
+const ro=new ResizeObserver(sizeAll);
+
+function car(ctx,H,x,y,col,l,fl){ctx.fillStyle=col;ctx.globalAlpha=fl?1:0.85;ctx.beginPath();ctx.roundRect(x-22,y,44,24,6);ctx.fill();ctx.globalAlpha=1;
+if(l){ctx.fillStyle=C.sec;ctx.font='11px Overpass,sans-serif';ctx.textAlign='center';ctx.fillText(l,x,H-10);}
+if(fl){ctx.strokeStyle='#E24B4A';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x-25,y-3,50,30,8);ctx.stroke();}}
+function word(ctx,w,x,col){ctx.fillStyle=col;ctx.font='12px Overpass,sans-serif';ctx.textAlign='center';ctx.fillText(w,x,32);}
+
+/* ---------------- ASV SIM (unchanged behaviour) ---------------- */
+{
+const cv=$('road'),ctx=cv.getContext('2d');
+const H=130,c=W/2,CY=56,DEEP=60,DUR=0.7;
+let ev=0,ar=0,bo=0,dg=0,pots=[],boost=0,swT=0,swD=1,flF=0,flB=0,flP=0,flA=0,flS=0,boingT=0,jolt=0,inF=false,inB=false,bT=0,handled=false,t0=performance.now(),last=t0;
+const tv=$('atrace'),tx=tv.getContext('2d'),TH=80,TN=360,TS=200;
+sizers.push(()=>{fit(cv,ctx,H);fit(tv,tx,TH);});ro.observe(cv);ro.observe(tv);
+// fixed-size ring buffer for the breathing trace, sampled at 30 Hz
+const tr=new Float32Array(TN).fill(1),trS=new Uint8Array(TN);let ti=0,tacc=0;
+const lab={coll:v=>v<0.25?'sturdy':v<0.55?'average':v<0.8?'floppy':'jelly',arth:v=>v<0.35?'jumpy':v<0.65?'average':'unbothered',mus:v=>v<0.35?'weak':v<0.65?'ok':'strong'};
+let p;
+['coll','arth','gain','mus','epap','pmax','pmin'].forEach(k=>$(k).oninput=()=>{const v=+$(k).value;$(k+'O').textContent=lab[k]?lab[k](v):(k==='gain'?v.toFixed(2):(+v.toFixed(1)).toString());p=P();verdict();});
+$('bur').onchange=verdict;
+$('reset').onclick=()=>{ev=ar=bo=dg=0;upd();};
+function upd(){$('sEv').textContent=ev;$('sAr').textContent=ar;$('sDg').textContent=dg;$('sBo').textContent=bo;}
+function P(){const co=+$('coll').value,need=4.5+co*9,ep=+$('epap').value,mxR=+$('pmax').value,mx=Math.min(mxR,25-ep),mn=Math.min(+$('pmin').value,mx-0.5),g=+$('gain').value,at=+$('arth').value,mu=+$('mus').value;
+const rough=Math.max(0,(need-ep)/3),slick=Math.max(0,(ep-need-4)/4),room=Math.max(0,Math.min(1,(mx-mn-2)/8));
+return{co,need,ep,mx,capped:mx<mxR,at,mu,rough,slick,fg:10+mx*7,bg:105-mn*14,e:(1-at)*35,ft:DUR*(0.5+0.9*at),rate:Math.min(2.5,0.15*co+rough*1.2),A0:g*120*(1-0.7*room)*(1+slick*0.7)};}
+p=P();
+function verdict(){const s=['This airway paves smooth around EPAP '+p.need.toFixed(1)+'.'];
+if(p.rough>0)s.push('EPAP is below that, so potholes are coming.');
+else if(p.slick>0)s.push('EPAP is well above it: slick road, wider wobble, hello aerophagia.');
+if(p.capped)s.push('EPAP plus PS max hit the 25 ceiling.');
+if(p.A0>p.fg)s.push('Max too low: the meatbag keeps running up on the front car.');
+else if(p.bg<p.A0*0.9)s.push('Min too high: the back car is riding the meatbag\'s bumper.');
+if(p.A0*1.15<DEEP)s.push('The wobble stays short of the dotted scoring line.');
+else s.push('Troughs reach the scoring line. They only count if they stay past it until the timer fills.');
+if(p.ft<DUR)s.push('Jumpy driver: flinches before the timer fills, so dips become arousals instead of scored events, and each flinch kicks the wobble.');
+else if(p.at>0.7)s.push('Unbothered driver: rides dips out long enough to be scored, but sleep holds together better.');
+if(p.mu<0.35)s.push('Weak muscles: most potholes get hit.');
+else if(p.rate>0.3)s.push('Watch the drive meter: dodges fail on the slowdowns, when drive is low.');
+if($('bur').checked)s.push('BUR on: the boing lands before the timer fills, so nothing gets scored.');
+$('verdict').textContent=s.join(' ');}
+verdict();
+let shown='';
+function frame(now){requestAnimationFrame(frame);const dtR=(now-last)/1000;last=now;if(view!=='asv')return;
+const t=(now-t0)/1000,dt=Math.min(0.05,dtR);
+boost=Math.max(0,boost-0.35*dt);const A=p.A0*(1+boost);
+jolt*=0.9;const x=A*Math.sin(t*1.6)+A*0.15*Math.sin(t*4.1)+jolt;
+const drive=Math.max(0,Math.min(1,0.5+0.5*(A>1?x/A:0)*Math.min(1,A/40)));
+const mx=Math.max(-p.bg,Math.min(p.fg,x)),mbx=c+mx;
+if(Math.random()<p.rate*dt)pots.push({px:W+10,y:CY+6+Math.random()*12,done:false});
+for(const q of pots){q.px-=80*dt;if(!q.done&&q.px<=mbx){q.done=true;
+const pD=p.mu*(0.4+0.6*p.at)*(0.2+0.8*drive);
+if(Math.random()<pD){dg++;swT=0.5;swD=Math.random()<0.5?1:-1;}
+else if(Math.random()<(1-p.at)*0.7){ar++;flA=18;boost=Math.min(0.8,boost+0.2);}
+else{ev++;flP=18;jolt=-22*Math.min(2,0.5+p.rough);}}}
+if(pots.length&&pots[0].px<=-10)pots=pots.filter(q=>q.px>-10);
+const front=x>p.fg-p.e,back=x<-p.bg+p.e;
+if(front&&!inF){ar++;flF=20;boost=Math.min(0.8,boost+0.12*(1-p.at));}inF=front;
+if(back&&!inB){ar++;flB=20;boost=Math.min(0.8,boost+0.12*(1-p.at));}inB=back;
+if(x<-DEEP){bT+=dt;if(!handled){
+if($('bur').checked&&bT>=DUR*0.6){bo++;boingT=25;jolt=35;handled=true;}
+else if(p.ft<DUR&&bT>=p.ft){ar++;flA=18;boost=Math.min(0.8,boost+0.15);jolt=20;handled=true;}
+else if(bT>=DUR){ev++;flS=18;handled=true;}}}
+else{bT=0;handled=false;}
+swT=Math.max(0,swT-dt);const sy=swT>0?-Math.sin(swT/0.5*Math.PI)*11*swD:0;
+ctx.clearRect(0,0,W,H);const scroll=(t*80)%40;
+if(p.slick>0){ctx.fillStyle='#85B7EB';ctx.globalAlpha=Math.min(0.6,0.25+p.slick*0.3);ctx.fillRect(0,40,W,52);ctx.globalAlpha=1;
+ctx.strokeStyle='#E6F1FB';ctx.lineWidth=1;for(let i=-1;i<11;i++){const sx=i*40-scroll;ctx.beginPath();ctx.moveTo(sx,46);ctx.lineTo(sx+18,54);ctx.stroke();}}
+ctx.strokeStyle=C.border;ctx.lineWidth=1;ctx.setLineDash([10,10]);ctx.lineDashOffset=-(t*80)%20;
+ctx.beginPath();ctx.moveTo(0,40);ctx.lineTo(W,40);ctx.moveTo(0,92);ctx.lineTo(W,92);ctx.stroke();ctx.setLineDash([]);
+ctx.strokeStyle='#E24B4A';ctx.globalAlpha=0.45;ctx.setLineDash([2,4]);ctx.beginPath();ctx.moveTo(c-DEEP,40);ctx.lineTo(c-DEEP,92);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+ctx.fillStyle=C.muted;for(const q of pots){ctx.beginPath();ctx.ellipse(q.px,q.y,7,3.5,0,0,7);ctx.fill();}
+ctx.fillStyle=C.sec;ctx.font='11px Overpass,sans-serif';ctx.textAlign='left';ctx.fillText('drive',8,16);
+ctx.fillStyle=C.neu;ctx.fillRect(42,8,70,8);ctx.fillStyle='#7F77DD';ctx.fillRect(42,8,70*drive,8);
+ctx.strokeStyle='#7F77DD';ctx.globalAlpha=0.5;ctx.setLineDash([3,3]);ctx.beginPath();ctx.roundRect(mbx-22-p.e,CY+sy-4-p.e*0.3,44+2*p.e,32+p.e*0.6,12);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+if(bT>0&&!handled){ctx.fillStyle=C.neu;ctx.fillRect(mbx-22,CY+sy-10,44,4);ctx.fillStyle='#E24B4A';ctx.fillRect(mbx-22,CY+sy-10,44*Math.min(1,bT/DUR),4);}
+let bx=c-44-p.bg;if(boingT>0)bx=Math.min(mbx-44,bx+Math.sin(boingT/25*Math.PI)*30);
+car(ctx,H,c+44+p.fg,CY,'#1D9E75','max',flF>0);
+car(ctx,H,mbx,CY+sy+(flP>0?-4:0),'#7F77DD','meatbag',flF>0||flB>0||flP>0||flA>0||flS>0);
+car(ctx,H,bx,CY,'#D85A30','min',flB>0);
+if($('bur').checked){ctx.fillStyle='#D4537E';ctx.beginPath();ctx.arc(bx+25,CY+12,boingT>0?9:7,0,7);ctx.fill();if(boingT>0)word(ctx,'boing',bx+28,'#D4537E');}
+if(flP>0)word(ctx,'clunk',mbx,'#E24B4A');else if(flS>0)word(ctx,'scored',mbx,'#E24B4A');else if(flA>0||flF>0||flB>0)word(ctx,'flinch',mbx,'#BA7517');else if(swT>0)word(ctx,'swerve',mbx,'#1D9E75');
+flF=Math.max(0,flF-1);flB=Math.max(0,flB-1);flP=Math.max(0,flP-1);flA=Math.max(0,flA-1);flS=Math.max(0,flS-1);boingT=Math.max(0,boingT-1);
+tacc+=dt;while(tacc>=1/30){tacc-=1/30;ti=(ti+1)%TN;tr[ti]=1+mx/TS;trS[ti]=boingT>0?3:flP>0?2:bT>0?1:0;}
+const VM=1.8,y=v=>TH-8-(Math.max(0,Math.min(v,VM))/VM)*(TH-16);
+tx.clearRect(0,0,W,TH);
+tx.strokeStyle=C.border;tx.lineWidth=1;tx.setLineDash([3,4]);tx.beginPath();tx.moveTo(0,y(1));tx.lineTo(W,y(1));tx.stroke();
+tx.strokeStyle='#E24B4A';tx.globalAlpha=0.5;tx.beginPath();tx.moveTo(0,y(1-DEEP/TS));tx.lineTo(W,y(1-DEEP/TS));tx.stroke();tx.globalAlpha=1;tx.setLineDash([]);
+tx.strokeStyle='#1D9E75';tx.globalAlpha=0.35;tx.beginPath();tx.moveTo(0,y(1+(p.fg-p.e)/TS));tx.lineTo(W,y(1+(p.fg-p.e)/TS));tx.moveTo(0,y(1-(p.bg-p.e)/TS));tx.lineTo(W,y(1-(p.bg-p.e)/TS));tx.stroke();tx.globalAlpha=1;
+const shade=['','#E24B4A','#BA7517','#D4537E'];
+for(let i=1;i<TN;i++){const k=(ti+1+i)%TN;if(trS[k]){tx.fillStyle=shade[trS[k]];tx.globalAlpha=0.22;tx.fillRect((i/TN)*W,0,W/TN+0.5,TH);}}tx.globalAlpha=1;
+tx.strokeStyle='#7F77DD';tx.lineWidth=1.8;tx.beginPath();
+for(let i=0;i<TN;i++){const k=(ti+1+i)%TN,xx=(i/(TN-1))*W;i?tx.lineTo(xx,y(tr[k])):tx.moveTo(xx,y(tr[k]));}tx.stroke();
+tx.fillStyle=C.sec;tx.font='10px Overpass,sans-serif';tx.textAlign='left';tx.fillText('breathing, last 12 s  (green = cars, red = past line, pink = boing)',6,11);
+const k=ev+','+ar+','+dg+','+bo;if(k!==shown){shown=k;upd();}}
+requestAnimationFrame(frame);
+}
+
+/* ---------------- OPEN-ROAD ENGINE: delayed-feedback controller, shared by No PAP and Fixed delta ---------------- */
+function openRoad(P,bi,vname){
+const g=s=>$(P+s);
+const cv=g('road'),ctx=cv.getContext('2d'),tv=g('trace'),tx=tv.getContext('2d');
+const H=130,TH=80,c=W/2,CY=56,S=90,DUR=0.7,HYP=0.7,h=1/120,N=256,TN=360,VMAX=2.6,TRIG=bi?0.12:0,BUW=0.35;
+sizers.push(()=>{fit(cv,ctx,H);fit(tv,tx,TH);});ro.observe(cv);ro.observe(tv);
+// fixed-size ring buffers: CO2 deviation and ventilation at fixed step h, display trace at 30 Hz
+const ch=new Float32Array(N),vh=new Float32Array(N).fill(1),tr=new Float32Array(TN).fill(1),trS=new Uint8Array(TN);
+let idx=0,ti=0,tacc=0,acc=0,co2=0,noise=0,surge=0,arCool=0,obs=false,obsT=0,obsCounted=false,stT=0,stCounted=false,hyT=0,hyCounted=false,buT=0,buCounted=false,machine=false;
+let stF=0,stAcc=0,stN=0,nC=0,nO=0,nH=0,nA=0,nB=0,pots=[],last=performance.now(),dist=0,V=1,drv=1,flA=0,flP=0,swT=0,swD=1,flS=0,flH=0,flB=0;
+const pal=v=>v<0.25?'sturdy':v<0.55?'average':v<0.8?'floppy':'jelly';
+const lab={co:pal,at:v=>v<0.35?'jumpy':v<0.65?'average':'unbothered',mu:v=>v<0.35?'weak':v<0.65?'ok':'strong',cg:v=>v.toFixed(1),pg:v=>v.toFixed(2),d:v=>v.toFixed(2)+' s',
+ ep:v=>(+v.toFixed(1)).toString(),ps:v=>v===0?'0 (CPAP)':v<=3&&Number.isInteger(v)?v+' (≈EPR '+v+')':(+v.toFixed(1)).toString()};
+const keys=['cg','pg','d','co','at','mu'].concat(bi?['ep','ps']:[]);
+let q;
+function Q(){const cg=+g('cg').value,pg=+g('pg').value,D=+g('d').value,co=+g('co').value,at=+g('at').value,mu=+g('mu').value;
+ const ep=bi?+g('ep').value:0,ps=bi?+g('ps').value:0,psV=ps*0.06,need=4.5+co*9,rough=bi?Math.max(0,(need-ep)/3):0;
+ return{cg,pg,D,co,at,mu,ep,ps,psV,need,bur:bi&&g('bur').checked,Ds:Math.min(N-2,Math.round(D/h)),LG:2*cg*pg*D/Math.PI,arT:0.12+0.6*at,
+  rate:bi?0.03+Math.min(1.2,rough)*0.9:0.03+co*1.0,room:Math.max(0,(1-TRIG-psV)/cg),room0:1/cg};}
+q=Q();
+for(const k of keys)g(k).oninput=()=>{g(k+'O').textContent=lab[k](+g(k).value);q=Q();verdict();};
+if(bi)g('bur').onchange=()=>{q=Q();verdict();};
+function upd(){g('ST').textContent=Math.round(stF*100)+'%';g('C').textContent=nC;g('O').textContent=nO;g('H').textContent=bi?nB:nH;g('A').textContent=nA;}
+g('reset').onclick=()=>{nC=nO=nH=nA=nB=0;upd();};
+g('kick').onclick=()=>{co2-=0.35;};
+function verdict(){const s=[],lg=q.LG;
+ g('LG').textContent=lg.toFixed(2);
+ g('LGt').textContent=lg<0.7?'wobbles die out':lg<1?'rings after bumps':lg<1.6?'waves keep themselves going':'stop-and-go, hard';
+ if(bi){g('HR').textContent=Math.round(q.room*100)+'%';g('HRt').textContent='vs '+Math.round(q.room0*100)+'% with no machine';}
+ if(bi){
+  if(q.ps===0)s.push('Delta 0: no turbo, just a paved road. This is the CPAP-ish baseline.');
+  else s.push('Delta '+q.ps+': every breath the driver starts gets the same push, up or down the wave. The turbo blows CO2 down, so there\'s only '+Math.round(q.room*100)+'% of room before the driver lets off completely, down from '+Math.round(q.room0*100)+'% with no machine.');
+  if(q.ps>0)s.push('When effort dips under the trigger the turbo cuts out too, so the car falls from '+Math.round((TRIG+q.psV)*100)+'% speed straight to a stall.');
+  if(q.ep<q.need)s.push('EPAP '+q.ep+' is below the '+q.need.toFixed(1)+' this airway needs: potholes.');
+  if(q.bur)s.push('Backup rate on: stalls get timed breaths (boings) before they score, but the wobble underneath is untouched.');
+ }
+ if(lg<0.7)s.push('Loop gain under 0.7: bumps fade within a cycle or two.');
+ else if(lg<1)s.push('Loop gain just under 1: stable, but every bump rings for a while.');
+ else s.push('Loop gain over 1: the wobble feeds itself. Nobody needs to bump it.');
+ if(!bi)s.push('The engine stalls if the driver\'s reading drops '+(q.room0*100).toFixed(0)+'% below normal'+(q.room0<0.6?', which is close: ordinary wobble can reach it.':'.'));
+ if(q.D>=1.25)s.push('Long speedo lag: the driver always reacts to old news.');
+ if(!bi&&q.co>0.55)s.push('Floppy airway with no EPAP: lots of potholes.');
+ if(q.at<0.35)s.push('Jumpy driver: potholes end in flinches, and each flinch overshoots into the next stall.');
+ else if(q.at>0.65)s.push('Unbothered driver: stays stuck in potholes longer, but fewer flinches feed the wobble.');
+ g('verdict').textContent=s.join(' ');}
+verdict();
+function arouse(){nA++;surge=0.6*(1.1-0.4*q.at);arCool=1.2;flA=0.45;}
+function step(){
+ const cs=ch[(idx-q.Ds+N)%N],Vlag=vh[(idx-q.Ds+N)%N];
+ noise+=(-noise*0.8)*h+(Math.random()-0.5)*0.12*Math.sqrt(h)*3;
+ let d=1+q.cg*cs+noise;
+ if(surge<=0&&Math.random()<0.1*h)surge=0.4; // spontaneous sighs: small kicks that test the CO2 reserve
+ if(surge>0){d+=0.7*Math.min(1,surge/0.25);surge-=h;}
+ d=Math.max(0,Math.min(VMAX,d));drv=d;
+ const stalled=d<=TRIG+0.001;
+ if(obs){obsT+=h;
+  if(Math.random()<q.mu*Math.max(0,cs+0.05)*3*h){obs=false;swT=0.5;swD=1;}
+  else if(cs>q.arT&&arCool<=0){obs=false;arouse();}
+  if(obs&&obsT>=DUR&&!obsCounted){obsCounted=true;nO++;flP=0.4;}}
+ machine=false;
+ if(obs)V=(d+q.psV)*0.15;
+ else if(stalled){
+  if(q.bur){buT+=h;if(buT>=BUW){V=0.5;machine=true;if(!buCounted){buCounted=true;nB++;flB=0.4;}}else V=0;}
+  else V=0;}
+ else{V=d+q.psV;buT=0;buCounted=false;}
+ V=Math.min(VMAX,V);
+ co2+=q.pg*(1-V)*h;co2=Math.max(-1.5,Math.min(1.5,co2));
+ if(!obs&&cs>q.arT+0.4&&arCool<=0)arouse();
+ arCool-=h;
+ if(stalled&&!obs&&!machine&&V===0){stT+=h;if(stT>=DUR&&!stCounted){stCounted=true;nC++;flS=0.4;}}else if(!stalled||obs){stT=0;stCounted=false;}
+ if(!obs&&!stalled&&V<HYP){hyT+=h;if(hyT>=DUR&&!hyCounted){hyCounted=true;nH++;flH=0.4;}}else{hyT=0;hyCounted=false;}
+ if(!obs){obsT=0;obsCounted=false;}
+ const isSt=(V===0&&!obs)?1:0;stF+=(isSt-stF)*h/30;stAcc+=isSt*h;stN+=h;
+ idx=(idx+1)%N;ch[idx]=co2;vh[idx]=V;
+ tacc+=h;if(tacc>=1/30){tacc-=1/30;ti=(ti+1)%TN;tr[ti]=V;trS[ti]=obs?2:machine?3:stalled?1:0;}
+ return Vlag;}
+let Vlag=1,shown='';
+const API={run(sec){let n=Math.round(sec/h);while(n--)step();upd();return{nC,nO,nH,nA,nB,stalled:Math.round(100*stAcc/stN)};},reset(){nC=nO=nH=nA=nB=0;stAcc=stN=0;}};
+function frame(now){requestAnimationFrame(frame);const dtR=(now-last)/1000;last=now;if(view!==vname)return;
+ const dt=Math.min(0.05,dtR);acc+=dt;while(acc>=h){acc-=h;Vlag=step();}
+ const mbx=c+(Math.min(V,VMAX)-1)*S,gx=c+(Math.min(Vlag,VMAX)-1)*S;
+ const speed=40+60*Math.min(V,1.6);dist+=speed*dt;
+ if(Math.random()<q.rate*dt)pots.push({px:W+10,y:CY+6+Math.random()*12,done:false});
+ for(const p of pots){p.px-=speed*dt;if(!p.done&&p.px<=mbx){p.done=true;
+  if(obs||drv<=TRIG+0.001)continue;
+  if(Math.random()<q.mu*(0.25+0.75*Math.min(1,drv/1.3))){swT=0.5;swD=Math.random()<0.5?1:-1;}
+  else{obs=true;obsT=0;obsCounted=false;}}}
+ if(pots.length&&pots[0].px<=-10)pots=pots.filter(p=>p.px>-10);
+ swT=Math.max(0,swT-dt);flA=Math.max(0,flA-dt);flP=Math.max(0,flP-dt);flS=Math.max(0,flS-dt);flH=Math.max(0,flH-dt);flB=Math.max(0,flB-dt);
+ const sy=swT>0?-Math.sin(swT/0.5*Math.PI)*11*swD:0;
+ ctx.clearRect(0,0,W,H);
+ if(bi&&q.rate<0.1){ctx.fillStyle='#85B7EB';ctx.globalAlpha=0.18;ctx.fillRect(0,40,W,52);ctx.globalAlpha=1;}
+ ctx.strokeStyle=C.border;ctx.lineWidth=1;ctx.setLineDash([10,10]);ctx.lineDashOffset=dist%20;
+ ctx.beginPath();ctx.moveTo(0,40);ctx.lineTo(W,40);ctx.moveTo(0,92);ctx.lineTo(W,92);ctx.stroke();ctx.setLineDash([]);
+ const sl=c-S,hl=c+(HYP-1)*S;
+ ctx.strokeStyle='#E24B4A';ctx.globalAlpha=0.45;ctx.setLineDash([2,4]);ctx.beginPath();ctx.moveTo(hl,40);ctx.lineTo(hl,92);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+ ctx.fillStyle=C.muted;ctx.globalAlpha=0.35;ctx.fillRect(sl-22,40,6,52);ctx.globalAlpha=1;
+ ctx.fillStyle=C.muted;ctx.font='10px Overpass,sans-serif';ctx.textAlign='center';ctx.fillText('stall',sl-19,104);ctx.fillText('cruise',c,104);
+ ctx.strokeStyle=C.border;ctx.beginPath();ctx.moveTo(c,92);ctx.lineTo(c,97);ctx.stroke();
+ ctx.fillStyle='#BA7517';for(const p of pots){ctx.beginPath();ctx.ellipse(p.px,p.y,7,3.5,0,0,7);ctx.fill();}
+ ctx.fillStyle=C.sec;ctx.font='11px Overpass,sans-serif';ctx.textAlign='left';ctx.fillText('pedal',8,16);
+ ctx.fillStyle=C.neu;ctx.fillRect(46,8,70,8);ctx.fillStyle='#7F77DD';ctx.fillRect(46,8,70*Math.min(1,drv/2),8);
+ if(bi&&q.psV>0){ctx.fillStyle='#E8833A';ctx.fillRect(46+70*Math.min(1,drv/2),8,drv>TRIG?70*Math.min(q.psV/2,1):0,8);}
+ ctx.strokeStyle='#7F77DD';ctx.globalAlpha=0.6;ctx.setLineDash([4,3]);ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect(gx-22,CY,44,24,6);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+ const tt=obs?obsT:stT>0?stT:hyT;
+ if(tt>0&&tt<DUR){ctx.fillStyle=C.neu;ctx.fillRect(mbx-22,CY+sy-10,44,4);ctx.fillStyle='#E24B4A';ctx.fillRect(mbx-22,CY+sy-10,44*tt/DUR,4);}
+ const stalled=drv<=TRIG+0.001&&!obs;
+ // turbo flame: same size every breath (fixed delta), gone when the driver doesn't trigger
+ if(bi&&q.psV>0&&!stalled){const L=8+q.psV*40,fy=CY+sy+12;ctx.fillStyle='#E8833A';ctx.globalAlpha=0.85;ctx.beginPath();ctx.moveTo(mbx-22,fy-6);ctx.lineTo(mbx-22-L,fy);ctx.lineTo(mbx-22,fy+6);ctx.fill();ctx.globalAlpha=1;}
+ car(ctx,H,mbx,CY+sy+(obs?2:0),stalled&&!machine?C.muted:'#7F77DD','meatbag',flA>0||flP>0||flS>0||flH>0);
+ if(q.bur){ctx.fillStyle='#D4537E';ctx.beginPath();ctx.arc(mbx-25,CY+sy+12,flB>0?9:6,0,7);ctx.fill();}
+ if(flS>0)word(ctx,'central',mbx,'#E24B4A');else if(flP>0)word(ctx,'obstructive',mbx,'#E24B4A');else if(flB>0)word(ctx,'boing',mbx,'#D4537E');else if(flH>0)word(ctx,'hypopnea',mbx,'#E24B4A');
+ else if(flA>0)word(ctx,'flinch!',mbx,'#BA7517');else if(obs)word(ctx,'stuck',mbx,'#BA7517');else if(machine)word(ctx,'backup breath',mbx,'#D4537E');else if(stalled)word(ctx,bi&&q.psV>0?'no trigger: stall':'stall',mbx,C.sec);else if(swT>0)word(ctx,'swerve',mbx,'#1D9E75');
+ ctx.fillStyle=C.sec;ctx.font='10px Overpass,sans-serif';ctx.textAlign='right';ctx.fillText('dashed = what the driver sees',W-8,16);
+ tx.clearRect(0,0,W,TH);const y=v=>TH-8-(Math.min(v,VMAX)/VMAX)*(TH-16);
+ tx.strokeStyle=C.border;tx.lineWidth=1;tx.setLineDash([3,4]);tx.beginPath();tx.moveTo(0,y(1));tx.lineTo(W,y(1));tx.stroke();
+ tx.strokeStyle='#E24B4A';tx.globalAlpha=0.5;tx.beginPath();tx.moveTo(0,y(HYP));tx.lineTo(W,y(HYP));tx.stroke();tx.globalAlpha=1;tx.setLineDash([]);
+ const shade=['', C.muted,'#BA7517','#D4537E'];
+ for(let i=1;i<TN;i++){const k=(ti+1+i)%TN;if(trS[k]){tx.fillStyle=shade[trS[k]];tx.globalAlpha=0.3;tx.fillRect((i/TN)*W,0,W/TN+0.5,TH);}}tx.globalAlpha=1;
+ tx.strokeStyle='#7F77DD';tx.lineWidth=1.8;tx.beginPath();
+ for(let i=0;i<TN;i++){const k=(ti+1+i)%TN,xx=(i/(TN-1))*W;i?tx.lineTo(xx,y(tr[k])):tx.moveTo(xx,y(tr[k]));}tx.stroke();
+ tx.fillStyle=C.sec;tx.font='10px Overpass,sans-serif';tx.textAlign='left';tx.fillText(bi?'breathing, last 12 s  (grey central, amber obstructed, pink backup)':'breathing, last 12 s  (grey = central, amber = obstructed)',6,11);
+ const k2=nC+','+nO+','+nH+','+nA+','+nB+','+Math.round(stF*100);if(k2!==shown){shown=k2;upd();}}
+requestAnimationFrame(frame);
+return API;
+}
+window.__roads={nopap:openRoad('n',false,'nopap'),bilevel:openRoad('b',true,'bilevel')};
+
+route();
+}
+</script>
+</body>
+</html>
