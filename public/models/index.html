@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08111f">
+<title>Models · Wobble Analysis Tool</title>
+<style>
+:root{color-scheme:dark;--bg:#08111f;--panel:#101d31;--line:#29405f;--text:#edf5ff;--muted:#9eb1ca;--blue:#61a9ff;--cyan:#55d6d0}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:radial-gradient(circle at 50% -10%,#123360 0,#08111f 42%);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);min-height:100vh}
+main{width:min(980px,calc(100% - 32px));margin:auto;padding:28px 0 70px}
+.wat-home-link{display:inline-flex;align-items:center;min-height:38px;padding:8px 13px;border:1px solid #37516c;border-radius:8px;background:#132438;color:#b8dcff;font:600 13px/1.4 system-ui,sans-serif;text-decoration:none}.wat-home-link:hover{background:#203b55;color:#fff}
+h1{margin:26px 0 6px;font-size:clamp(30px,5vw,44px);letter-spacing:-.03em}.lede{margin:0 0 18px;color:#bed0e8;max-width:62ch}
+.hubs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}.hubs a{padding:8px 16px;border-radius:99px;border:1px solid var(--line);color:var(--blue);text-decoration:none;font-weight:600}.hubs a[aria-current]{background:#1d3a5e;border-color:#4773a7;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.tool{display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:14px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);color:var(--muted);text-decoration:none;box-shadow:0 14px 40px #0004}
+.tool:hover{border-color:var(--cyan);background:#13243b}.tool:focus-visible,.hubs a:focus-visible,.wat-home-link:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.tool strong{color:var(--text);font-size:18px}.tag{align-self:flex-start;font-size:12px;padding:1px 8px;border-radius:99px;background:#0b1728;border:1px solid var(--line);color:var(--cyan)}
+.notice{margin-top:22px;color:#f5d6a6;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<a class="wat-home-link" href="https://wobble-analysis-tool.xyz/">← Back to WAT</a>
+<h1>Models</h1>
+<p class="lede">Teaching toys with physiology underneath. No data needed: drag the sliders and watch the loop.</p>
+<nav class="hubs" aria-label="WAT sections"><a href="../analysis/">Analysis</a><a href="../models/" aria-current="page">Models</a><a href="../toys/">Toys</a></nav>
+<div class="grid"><a class="tool" href="../palm-freeway/"><span class="tag">no data</span><strong>The PALM Freeway</strong><span>The PALM traits as cars on a freeway, in three views: on ASV, on bilevel with a fixed delta, and with no PAP.</span></a><a class="tool" href="../jellyfish-vs-straw/"><span class="tag">no data</span><strong>Jellyfish vs Angry Straw</strong><span>Floppy airway to stiff, narrow airway on one slider. Why CPAP usually fixes OSA while UARS tends to want pressure support, with apneas, RERAs, centrals and the cost of too much pressure.</span></a></div>
+<p class="notice">Experimental, not medical advice.</p>
+</main>
+</body>
+</html>

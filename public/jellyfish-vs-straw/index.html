@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jellyfish vs Angry Straw</title>
+<meta name="description" content="A teaching toy: why CPAP usually fixes floppy-airway OSA while UARS tends to want pressure support. Apneas, hypopneas, RERAs, centrals and too much pressure, no data needed.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito+Sans:opsz,wght@6..12,400;6..12,700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful science-fair, honest about being a toy
+   IDEA: a snorkel shop test tank — two snorkels, one squishy, one skinny
+   PICTURE: a live snorkel tube that pinches, with air bubbles riding through it to a lung balloon
+   COLOUR+TYPE: deep sea teal ground, sand panels, coral accent; Fredoka titles, Nunito Sans body
+   LAYOUT: title, tank picture, controls, live readouts, traces, then the explainer */
+:root{color-scheme:light dark;--bg:light-dark(#e9f3f1,#06211f);--ink:light-dark(#0b2b29,#e6f4f1);--sea:light-dark(#0f5e5a,#0c4744);--sea2:light-dark(#137a73,#10625d);--sand:light-dark(#fbf3e2,#123532);--coral:#ff6b4a;--air:#bff3ff;--muted:light-dark(#4b6967,#9cc1bc);--line:light-dark(#cfe0dc,#1d4a46)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Fredoka,"Nunito Sans",sans-serif;font-weight:600;line-height:1.05;text-wrap:balance;margin:0}
+.band{padding:clamp(22px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--sea);color:#eafaf7}
+.wat-home-nav{margin:0 0 18px;display:flex;gap:8px;flex-wrap:wrap}.wat-home-link{display:inline-flex;align-items:center;min-height:38px;padding:8px 13px;border:1px solid #37516c;border-radius:8px;background:#132438;color:#b8dcff;font:600 13px/1.4 system-ui,sans-serif;text-decoration:none}.wat-home-link:hover{background:#203b55;color:#fff}.wat-home-link:focus-visible{outline:2px solid #66d9ce;outline-offset:3px}
+.top h1{font-size:clamp(32px,5vw,50px)}
+.top p{max-width:62ch;margin:10px 0 0;color:#bfe3dd}
+.tank{position:relative;height:clamp(230px,34vw,330px);margin-top:22px;border-radius:18px;background:linear-gradient(#137a73,#0a4643);overflow:hidden}
+.tank canvas{position:absolute;inset:0;width:100%;height:100%}
+</style>
+<section class="band top"><div class="wrap">
+<nav class="wat-home-nav" aria-label="WAT navigation"><a class="wat-home-link" href="https://wobble-analysis-tool.xyz/">← Back to WAT</a> <a class="wat-home-link" href="https://wobble-analysis-tool.xyz/models/">More models</a></nav>
+<h1>Jellyfish snorkel vs. angry straw</h1>
+<p>A toy model of why plain pressure usually fixes classic OSA, while UARS tends to want help on every breath in. Slide between a floppy airway and a stiff, narrow one, pick a therapy, and watch who has to work.</p>
+<div class="tank"><canvas id="tank" aria-label="Animated snorkel tube with air flowing to a lung"></canvas></div>
+</div></section>
+
+<style>
+.ctl{background:var(--sand)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 36px}
+.lab{font-weight:700;font-size:14px;color:var(--muted);margin:0 0 8px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;min-height:44px;padding:8px 14px;border-radius:12px;border:2px solid var(--line);background:transparent;color:var(--ink);font:600 15px "Nunito Sans",sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--sea2);border-color:var(--sea2);color:#fff}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;margin-top:14px}
+.sl label{font-size:15px}.sl output{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sl input{grid-column:1/-1;width:100%;height:32px;accent-color:var(--coral)}
+.sl.off{opacity:.4}
+.ends{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted)}.ends span:last-child{text-align:right}
+details{margin-top:18px}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.note{font-size:14px;color:var(--muted);margin:6px 0 0}
+</style>
+<section class="band ctl"><div class="wrap grid">
+<div>
+<p class="lab">Snorkel (airway): slide between the two</p>
+<div class="sl" style="margin-top:0"><label for="mix" id="mixName"></label><output id="o_mix"></output><input type="range" id="mix" min="0" max="1" step="0.05" aria-describedby="mixEnds"></div>
+<div class="ends" id="mixEnds"><span>Jellyfish (floppy, OSA-ish)</span><span>Angry straw (stiff, narrow, UARS-ish)</span></div>
+<details><summary>Fine-tune this snorkel</summary>
+<div class="sl"><label for="pcrit">Collapse point (Pcrit)</label><output id="o_pcrit"></output><input type="range" id="pcrit" min="-15" max="4" step="0.5"></div>
+<div class="sl"><label for="flop">Squishiness</label><output id="o_flop"></output><input type="range" id="flop" min="0" max="10" step="0.2"></div>
+<div class="sl"><label for="rseg">Narrowness (open-tube resistance)</label><output id="o_rseg"></output><input type="range" id="rseg" min="1" max="14" step="0.5"></div>
+<div class="sl"><label for="thr">Arousal threshold (effort)</label><output id="o_thr"></output><input type="range" id="thr" min="5" max="25" step="0.5"></div>
+<p class="note">Units are cmH₂O and cmH₂O/L/s, sized to feel right rather than to match anyone's actual PSG.</p>
+</details>
+</div>
+<div>
+<p class="lab">Therapy</p>
+<div class="seg" id="thSeg">
+<button data-v="none" aria-pressed="false">Nothing</button>
+<button data-v="cpap" aria-pressed="true">CPAP</button>
+<button data-v="bi" aria-pressed="false">BiPAP</button>
+</div>
+<div class="sl" id="epapRow"><label for="epap">Pressure (CPAP / EPAP)</label><output id="o_epap"></output><input type="range" id="epap" min="0" max="20" step="0.5"></div>
+<div class="sl" id="psRow"><label for="ps">Pressure support (IPAP − EPAP)</label><output id="o_ps"></output><input type="range" id="ps" min="0" max="14" step="0.5"></div>
+<div class="sl"><label for="chemo">Loop gain (chemosensitivity)</label><output id="o_chemo"></output><input type="range" id="chemo" min="0" max="0.4" step="0.01"></div>
+<details><summary>The sleeper</summary>
+<div class="sl"><label for="comfort">Pressure comfort limit (EPAP)</label><output id="o_comfort"></output><input type="range" id="comfort" min="6" max="20" step="0.5"></div>
+<p class="note">Arousal threshold lives under "Fine-tune this snorkel", since it moves with the snorkel preset.</p>
+</details>
+</div>
+</div></section>
+
+<style>
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:14px}
+.card{background:var(--sand);border-radius:16px;padding:16px 18px}
+.big{font:600 clamp(30px,5vw,42px)/1 Fredoka,sans-serif;font-variant-numeric:tabular-nums}
+.card small{display:block;color:var(--muted);font-size:14px;margin-top:6px}
+.verdict{margin:18px 0 0;font-size:17px;max-width:70ch}
+.verdict b{color:var(--coral)}
+.fig{position:relative;min-height:190px;margin-top:22px;background:var(--sand);border-radius:16px}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}#cEff{cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--muted);margin-top:8px}
+.sw{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+</style>
+<section class="band"><div class="wrap">
+<div class="read">
+<div class="card"><div class="big" id="r_ahi">0</div><small>AHI <span id="r_ahi2"></span></small></div>
+<div class="card"><div class="big" id="r_rera">0</div><small>RERAs per hour</small></div>
+<div class="card"><div class="big" id="r_rdi">0</div><small>RDI (AHI + RERAs)</small></div>
+<div class="card"><div class="big" id="r_ar">0</div><small id="r_ar2">arousals /hr</small></div>
+</div>
+<p class="note" style="margin-top:8px">Scored from 10 simulated minutes. Apnea: flow under 10% of normal for 10 s or more. Hypopnea: flow at 70% of normal or less for 10 s or more, ending in an arousal (no oximeter in this tank, so the arousal rule is the only one). RERA: 10 s or more of climbing effort or flow limitation ending in an arousal, without meeting either of those. An apnea counts as central when most of its breaths have no effort at all.</p>
+<p class="verdict" id="verdict"></p>
+<div class="fig" style="min-height:230px"><canvas id="cEff" aria-label="Peak effort for each breath over 10 minutes; tap to jump there"></canvas></div>
+<div class="legend"><span><i class="sw" style="background:#7b4bd1"></i>obstructive apnea</span><span><i class="sw" style="background:#3fa7d6"></i>central apnea</span><span><i class="sw" style="background:#e3a72f"></i>hypopnea</span><span><i class="sw" style="background:#ff6b4a"></i>RERA</span><span><i class="sw" style="background:var(--ink)"></i>breath size</span><span><i class="sw" style="background:var(--sea2)"></i>peak effort per breath</span><span><i class="sw" style="background:var(--coral)"></i>arousal breath</span><span><i class="sw" style="background:var(--muted)"></i>arousal threshold (it wobbles)</span><span>tap to jump</span></div>
+<div class="fig" style="min-height:170px"><canvas id="cFlow" aria-label="Last 40 seconds of airflow and mask pressure"></canvas></div>
+<div class="legend"><span><i class="sw" style="background:var(--sea2)"></i>airflow in/out</span><span><i class="sw" style="background:#e3a72f"></i>mask pressure</span><span><i class="sw" style="background:var(--coral);opacity:.35"></i>flow-limited</span></div>
+</div></section>
+
+<style>
+.ex{background:var(--sea);color:#eafaf7}
+.ex h2{font-size:clamp(26px,3.4vw,34px);margin-bottom:12px}
+.ex p{max-width:68ch;margin:0 0 12px;color:#d3eee9}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px 48px}
+.ex .fine{font-size:14px;color:#a9d3cc}
+</style>
+<section class="band ex"><div class="wrap cols">
+<div>
+<h2>The jellyfish snorkel</h2>
+<p>A soft, squishy tube. Breathe in hard and the low pressure inside sucks the walls together, so it pinches shut right when you need it most. Sucking harder only pinches it more. That's where hypopneas and apneas come from: flow sags or stops while effort climbs.</p>
+<p>Its weakest moment is the end of each exhale, when the airway muscles are resting and the lungs are at their smallest. If the tube shuts then, the walls stick together, and peeling them apart takes more pressure than it would have taken to keep them open. So with BiPAP, it's the EPAP that has to hold the jellyfish open. A generous IPAP can't rescue an EPAP that's too low.</p>
+<p>Fix: inflate it. A steady push of air from the far end (CPAP) keeps the walls puffed out, and once it's round it's a perfectly good snorkel. You do the breathing, and the pressure only has to keep the shape.</p>
+</div>
+<div>
+<h2>The angry straw</h2>
+<p>Stiff but skinny. It never pinches shut, but every breath through it is a workout. Your effort climbs, and when it crosses your (low) arousal threshold you half-wake. The arousal buys a bit of extra airway tone, that fades, and the climb starts again. Flow barely drops, so the AHI looks innocent while the RERA count racks up. RERA city.</p>
+<p>Steady pressure doesn't help much here, because a stiff tube doesn't widen when you inflate it. What does help is a buddy who gives a puff exactly as you breathe in (pressure support). The puff supplies the push the skinny tube needs, so your own effort stays under the threshold.</p>
+</div>
+<div>
+<h2>Too much of a good thing</h2>
+<p>Pressure has side effects. Too much pressure support and the machine breathes off more CO₂ than you make. Your drive to breathe dips below the apneic threshold and stops entirely: a central apnea, no effort, nothing for the machine to trigger on. The chemoreflex only finds out a few breaths late (circulation delay), so it overshoots in both directions. The higher the chemosensitivity, the less extra push it takes. That's loop gain.</p>
+<p>Too much EPAP or CPAP brings pressure-intolerance arousals past your comfort limit, more of them if you wake easily. Above about 16 cmH₂O, leak eats some of what you set.</p>
+</div>
+<p class="fine">Most real airways sit somewhere along the slider, so the middle is where it gets interesting: CPAP helps partway, then stalls. How it works: a one-compartment lung (compliance 0.08 L/cmH₂O), a nose resistance, and a Starling-resistor segment whose resistance rises as transmural pressure falls towards Pcrit. The tube can also shut at the end of an exhale and then needs extra pressure to peel open. Breathing drive ramps up slowly when breaths come in short, recruiting airway dilator muscles as it goes. An arousal resets drive and adds a burst of airway tone that fades over about 20 seconds, on top of a slow drift in baseline tone (lighter and steadier stretches of sleep), so events come in clusters. The chemoreflex sees ventilation from three breaths ago and can drop drive to zero, which is how central apneas happen. The threshold wobbles breath to breath, with fixed-seed randomness so runs are repeatable. It's a toy for building intuition. It isn't a titration tool. Source: <a style="color:inherit" href="https://github.com/existentialblu/jellyfish-vs-straw">existentialblu/jellyfish-vs-straw</a> (MIT).</p>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={mix:0,mode:'none',epap:6,ps:4,chemo:0.12,comfort:12,...mix(0)};
+const fmt={mix:v=>v<0.15?'jellyfish':v>0.85?'angry straw':Math.round(v*100)+'% straw',pcrit:v=>(v>0?'+':'')+v+' cmH₂O',flop:v=>v.toFixed(1),rseg:v=>v.toFixed(1),thr:v=>v+' cmH₂O',epap:v=>v+' cmH₂O',ps:v=>v+' cmH₂O',chemo:v=>(v<0.08?'low':v<0.17?'medium':v<0.27?'high':'very high')+' · '+v.toFixed(2),comfort:v=>v+' cmH₂O'};
+const KEYS=['mix','pcrit','flop','rseg','thr','epap','ps','chemo','comfort'];
+
+function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function mix(c){const l=(a,b,e)=>a+(b-a)*Math.pow(c,e);return{pcrit:+l(3,-12,0.9).toFixed(1),flop:+(6*Math.pow(0.8/6,c)).toFixed(1),rseg:+l(1.5,12,0.6).toFixed(1),thr:+l(17,11.5,0.8).toFixed(1)}}
+const BASE=0.45;
+function simulate(p,G){
+  G=Object.assign({gain:0.35,comp:0.2,toneP:10,toneR:0.6,tau:20,P0:6.3,fl:1.2,per:400,open:2,expo:5,kap:0.45,delay:3},G||{});
+  const chemo=p.chemo??0.12,comfort=p.comfort??12;
+  const dt=0.01,T=4,Ti=1.6,dur=600,C=0.08,Rn=2,SB=Math.round(T/dt),N=Math.round(dur/dt),rand=rng(7);
+  const o={cen:[],Q:[],Pm:[],V:[],lim:[],d:[],Pmus:[],br:[]};
+  let V=0,D=1,pk=0,vmax=0,v0=0,limited=false,tone=0.5,noise=1,thrB=p.thr,closed=false,K=1,central=false,pAr=false;const hist=[];
+  for(let i=0;i<N;i++){
+    const k=i%SB,ph=k*dt,insp=ph<Ti;
+    if(k===0&&i>0){const Vt=Math.max(vmax-v0,0);
+      const a=pk>thrB||pAr;o.br.push({pk,thr:thrB,ar:a,vt:Vt,lim:limited,t:i*dt-T,cen:central,pr:pAr&&!(pk>thrB)});
+      hist.push(Vt);
+      // chemoreflex: sees ventilation from a few breaths ago (circulation delay)
+      const dv=hist.length>G.delay?hist[hist.length-1-G.delay]:BASE;
+      K=Math.min(1.6,Math.max(0,K+chemo*Math.max(-1.2,Math.min(1,BASE/Math.max(dv,0.05)-1))));
+      if(a){D=1.3;tone=1;closed=false;K=Math.max(K,1)}
+      else if(!central){const def=Math.max(-0.5,Math.min(1,BASE/Math.max(Vt,0.01)-1));D=Math.min(6,Math.max(0.3,D+G.gain*def*(def>0?1:0.5)))}
+      noise=1+(rand()-0.5)*0.12;thrB=p.thr*(1+(rand()-0.5)*0.3);
+      central=K<G.kap;
+      // pressure intolerance: chance of an arousal grows with EPAP above comfort, more so for light sleepers
+      const ep=p.mode==='none'?0:p.epap;pAr=ep>comfort&&rand()<0.008*(ep-comfort)*(11/p.thr);
+      pk=0;vmax=V;v0=V;limited=false}
+    tone*=Math.exp(-dt/G.tau);const tt=Math.max(tone,G.fl*(0.5+0.5*Math.sin(2*Math.PI*i*dt/G.per)));
+    const pc=p.pcrit-G.comp*(D-1)-G.toneP*tt+1.5, rs=p.rseg*(1-G.toneR*tt)*1.15;
+    const Pmus=insp&&!central?G.P0*D*Math.min(1,K)*noise*Math.sin(Math.PI*ph/Ti):0;
+    const base0=p.mode==='none'?0:p.epap,leak=P=>P>16?16+(P-16)*0.4:P;
+    const base=leak(base0),Pm=leak(p.mode==='bi'&&insp&&!central?base0+p.ps:base0);
+    const Palv=base+V/C-Pmus, Ptm=(Pm+Palv)/2-pc;
+    const Rs=rs*(1+p.flop/Math.max(Ptm,0.25));
+    // End-expiratory collapse with stickiness: the tube shuts when mask pressure can't hold it
+    // as exhalation ends, and needs G.open cmH2O above Pcrit to peel back open.
+    // late exhale: no phasic dilator help and lowest lung volume, so the tube is at its weakest
+    const pcE=pc+G.comp*(D-1)+G.expo;
+    if(!closed&&!insp&&ph>T-0.6&&Pm<pcE)closed=true;
+    if(closed&&Pm-pcE>G.open)closed=false;
+    let Q=(Pm-Palv)/(Rn+Rs),lim=false;
+    if(closed){Q=0;lim=true}
+    else if(Q>0&&Palv<pc){const qm=Math.max(0,(Pm-pc)/(Rn+rs));if(Q>qm){Q=qm;lim=true}}
+    if(insp&&lim)limited=true;
+    V+=Q*dt;vmax=Math.max(vmax,V);pk=Math.max(pk,Pmus);
+    if(i%5===0){o.Q.push(Q);o.Pm.push(Pm);o.V.push(V);o.lim.push(lim);o.cen.push(central);o.Pmus.push(Pmus);o.d.push(closed?0:Math.min(1,Math.pow(rs/Rs,0.25))*(lim?0.35:1))}
+  }
+  o.dur=dur;o.n=o.Q.length;score(o);return o;
+}
+// AASM-flavoured scoring on the breath list. Each breath visited a bounded number of times: O(breaths).
+function score(o){
+  const b=o.br,n=b.length,ev=[];let i=0;
+  const lowA=x=>x.vt<0.1*BASE, lowH=x=>x.vt<=0.7*BASE;
+  while(i<n){
+    if(lowA(b[i])){let j=i;while(j<n&&lowA(b[j]))j++;if(j-i>=3){let c=0;for(let q=i;q<j;q++)if(b[q].cen)c++;ev.push({type:c>=(j-i)/2?'central':'apnea',s:i,e:j-1});i=j;continue}}
+    i++;
+  }
+  const used=new Uint8Array(n);for(const e of ev)for(let k=e.s;k<=Math.min(n-1,e.e+1);k++)used[k]=1;
+  let spont=0,pres=0;
+  for(let j=0;j<n;j++){if(!b[j].ar||used[j])continue;
+    let s=j;while(s>0&&!used[s-1]&&!b[s-1].ar&&j-s<12&&lowH(b[s-1]))s--;
+    if(j-s>=3){ev.push({type:'hypopnea',s,e:j});for(let k=s;k<=j;k++)used[k]=1;continue}
+    // RERA: >=3 breaths of climbing effort (or flow limitation) ending in this arousal
+    let k=j-1,mn=j-1;while(k>0&&!used[k-1]&&!b[k-1].ar&&j-k<10){k--;if(b[k].pk<b[mn].pk)mn=k}
+    if(j-mn>=3&&(b[j].pk>=1.15*b[mn].pk||b[j-1].lim&&b[j-2].lim)){ev.push({type:'rera',s:mn,e:j});for(let q=mn;q<=j;q++)used[q]=1;continue}
+    if(b[j].pr)pres++;else spont++;
+  }
+  ev.sort((a,b)=>a.s-b.s);o.ev=ev;
+  const hr=3600/o.dur,cnt=t=>ev.filter(e=>e.type===t).length;
+  const ar=b.filter(x=>x.ar).length;
+  o.ar=b.filter(x=>x.ar).map(x=>x.t);
+  o.stats={ca:cnt('central')*hr,pres:pres*hr,ap:cnt('apnea')*hr,hy:cnt('hypopnea')*hr,rera:cnt('rera')*hr,ar:ar*hr,spont:spont*hr,eff:b.reduce((s,x)=>s+x.pk,0)/n,lim:100*b.filter(x=>x.lim).length/n};
+  o.stats.ahi=o.stats.ap+o.stats.ca+o.stats.hy;o.stats.rdi=o.stats.ahi+o.stats.rera;
+}
+
+
+let R=null,head=0,effCache=null;
+function run(){
+  R=simulate(S);effCache=null;
+  const st=R.stats;
+  const f0=v=>Math.round(v);
+  $('r_ahi').textContent=f0(st.ahi);$('r_ahi2').textContent=`${f0(st.ap)} obstructive + ${f0(st.ca)} central apneas, ${f0(st.hy)} hypopneas /hr`;
+  $('r_rera').textContent=f0(st.rera);$('r_rdi').textContent=f0(st.rdi);
+  $('r_ar').textContent=f0(st.ar);$('r_ar2').textContent=`arousals /hr${st.pres>=1?` (${f0(st.pres)} from pressure)`:''}${st.spont>=1?` (${f0(st.spont)} unexplained)`:''}`;
+  let v;
+  if(st.ca>=5&&st.ca>=st.ap)v='<b>Too much push.</b> Pressure support is breathing out more CO₂ than the sleeper makes, the drive to breathe dips below the apneic threshold, and breathing simply stops: central apneas, with no effort at all. Turn the pressure support down, or lower the chemosensitivity to see why loop gain matters.';
+  else if(st.pres>=10)v='<b>Too much pressure.</b> The airway is open, but the pressure itself keeps waking the sleeper. More isn\'t better: find the lowest pressure that still keeps events away.';
+  else if(st.rdi<5&&st.ar<5)v='<b>Settled.</b> Effort stays under the threshold and nothing pinches. '+(S.mode==='none'?'The airway muscles cope with this one unaided.':S.mode==='bi'?'Pressure support is doing the pushing.':'Plain pressure is enough for this snorkel.');
+  else if(st.ahi>=st.rera)v=`<b>Mostly collapse.</b> The tube pinches, flow drops or stops, and effort climbs uselessly until an arousal reopens it. ${S.mode==='none'?'Try CPAP.':'More pressure should inflate it.'}`;
+  else if(st.ahi>=5)v='<b>A mix.</b> Some breaths sag into hypopneas and others just turn into a slog. Pressure fixes the sagging but not the slog.';
+  else v=`<b>RERA territory.</b> Flow mostly holds, so the AHI looks fine, yet effort keeps climbing past the threshold. ${S.mode==='cpap'?'Turn CPAP up and watch how little the RERA count moves, then try BiPAP.':S.mode==='bi'?'Add a bit more pressure support.':'CPAP will barely help here. Try BiPAP.'}`;
+  $('verdict').innerHTML=v;
+  if(still)frame(performance.now());
+}
+function sync(){
+  for(const k of KEYS){$(k).value=S[k];$('o_'+k).textContent=fmt[k](+S[k])}
+  $('mixName').textContent='Where on the scale';
+  for(const b of $('thSeg').children)b.setAttribute('aria-pressed',b.dataset.v===S.mode);
+  $('epapRow').classList.toggle('off',S.mode==='none');$('psRow').classList.toggle('off',S.mode!=='bi');
+  $('epap').disabled=S.mode==='none';$('ps').disabled=S.mode!=='bi';
+}
+$('thSeg').addEventListener('click',e=>{const v=e.target.dataset.v;if(!v)return;S.mode=v;sync();run()});
+for(const k of KEYS)$(k).addEventListener('input',e=>{S[k]=+e.target.value;if(k==='mix')Object.assign(S,mix(S.mix));sync();run()});
+
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=n=>{probe.style.color='var('+n+')';return getComputedStyle(probe).color||'#888'};
+function fit(c){const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1,w=Math.round(r.width*dpr),h=Math.round(r.height*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;if(c===cEff)effCache=null}const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);return [x,r.width,r.height]}
+const EVC={apnea:'#7b4bd1',central:'#3fa7d6',hypopnea:'#e3a72f',rera:'#ff6b4a'};
+const cEff=$('cEff'),cFlow=$('cFlow'),PAD={l:12,r:12,t:28,b:24};
+// Per-breath bars are drawn once per run into an offscreen canvas; each frame only blits it.
+function drawEff(){
+  const [x,W,H]=fit(cEff);
+  if(!effCache){
+    const dpr=devicePixelRatio||1,oc=document.createElement('canvas');oc.width=cEff.width;oc.height=cEff.height;
+    const g=oc.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+    g.fillStyle=css('--muted');g.font='13px "Nunito Sans",sans-serif';g.fillText('10 minutes, one bar per breath',PAD.l,16);
+    const top=PAD.t+16,pw=W-PAD.l-PAD.r,ph=H-top-PAD.b,n=R.br.length,mx=Math.max(S.thr*1.5,...R.br.map(b=>b.pk))*1.05,bw=pw/n;
+    const sy=v=>H-PAD.b-v/mx*ph,vy=v=>H-PAD.b-Math.min(1.4,v/BASE)/1.4*ph;
+    for(const e of R.ev){g.fillStyle=EVC[e.type];g.fillRect(PAD.l+e.s*bw,PAD.t,(e.e-e.s+1)*bw-1,10);g.globalAlpha=.12;g.fillRect(PAD.l+e.s*bw,top,(e.e-e.s+1)*bw,ph);g.globalAlpha=1}
+    for(let i=0;i<n;i++){const b=R.br[i];g.fillStyle=b.ar?'#ff6b4a':css('--sea2');g.fillRect(PAD.l+i*bw+bw*0.15,sy(b.pk),Math.max(1,bw*0.7),H-PAD.b-sy(b.pk))}
+    g.strokeStyle=css('--muted');g.lineWidth=1.2;g.beginPath();
+    for(let i=0;i<n;i++){const X=PAD.l+i*bw,Y=sy(R.br[i].thr);i?g.lineTo(X,Y):g.moveTo(X,Y);g.lineTo(X+bw,Y)}g.stroke();
+    g.strokeStyle=css('--ink');g.globalAlpha=.75;g.lineWidth=1.3;g.beginPath();
+    for(let i=0;i<n;i++){const X=PAD.l+(i+0.5)*bw,Y=vy(R.br[i].vt);i?g.lineTo(X,Y):g.moveTo(X,Y)}g.stroke();g.globalAlpha=1;
+    if(W>420){g.fillStyle=css('--muted');for(let m=0;m<=10;m+=2)g.fillText(m+' min',PAD.l+m/10*pw-(m?16:0),H-6)}
+    effCache=oc;
+  }
+  x.clearRect(0,0,W,H);x.drawImage(effCache,0,0,W,H);
+  const px=PAD.l+head/R.dur*(W-PAD.l-PAD.r);x.fillStyle=css('--ink');x.globalAlpha=.18;x.fillRect(px-2,PAD.t,4,H-PAD.t-PAD.b);x.globalAlpha=1;
+}
+cEff.addEventListener('click',e=>{const r=cEff.getBoundingClientRect();head=Math.max(0,Math.min(R.dur-0.01,(e.clientX-r.left-PAD.l)/(r.width-PAD.l-PAD.r)*R.dur));if(still)frame(performance.now())});
+// Rolling 40 s window: O(window) per frame, independent of run length.
+function drawFlow(){
+  const [x,W,H]=fit(cFlow),win=40,sps=R.n/R.dur;
+  x.clearRect(0,0,W,H);x.fillStyle=css('--muted');x.font='13px "Nunito Sans",sans-serif';x.fillText('Last 40 s: airflow (L/s) and mask pressure',PAD.l,16);
+  const i1=Math.floor(head*sps),i0=Math.max(0,i1-Math.round(win*sps)),pw=W-PAD.l-PAD.r,ph=H-PAD.t-PAD.b;
+  const sx=i=>PAD.l+pw-(i1-i)/(win*sps)*pw,mid=PAD.t+ph/2,sy=v=>mid-v/0.9*ph/2;
+  x.fillStyle='rgba(255,107,74,.25)';for(let i=i0;i<=i1;i++)if(R.lim[i])x.fillRect(sx(i)-1,PAD.t,3,ph);
+  x.strokeStyle=css('--line');x.lineWidth=1;x.beginPath();x.moveTo(PAD.l,mid);x.lineTo(W-PAD.r,mid);x.stroke();
+  const ln=(arr,f,col,w)=>{x.strokeStyle=col;x.lineWidth=w;x.beginPath();for(let i=i0;i<=i1;i++){const X=sx(i),Y=f(arr[i]);i>i0?x.lineTo(X,Y):x.moveTo(X,Y)}x.stroke()};
+  ln(R.Q,v=>sy(Math.max(-0.9,Math.min(0.9,v))),css('--sea2'),2);
+  ln(R.Pm,v=>H-PAD.b-v/25*ph,'#e3a72f',1.5);
+}
+
+const tank=$('tank'),bubbles=Array.from({length:26},(_,i)=>({u:i/26,y:Math.sin(i*2.3)}));
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let last=performance.now(),arFlash=0,flashTxt='';
+function frame(now){
+  if(!R){requestAnimationFrame(frame);return}
+  const dtS=Math.min(0.05,(now-last)/1000);last=now;
+  const prev=head;if(!still)head=(head+dtS)%R.dur;
+  {const hit=R.br.findIndex(b=>b.ar&&b.t+4>prev&&b.t+4<=head);if(hit>=0){arFlash=1;const e=R.ev.find(e=>e.e===hit||e.e+1===hit&&e.type==='apnea');flashTxt=e?({apnea:'apnea → arousal',central:'central → arousal',hypopnea:'hypopnea → arousal',rera:'RERA'})[e.type]:R.br[hit].pr?'too much pressure':'arousal'}}arFlash=Math.max(0,arFlash-dtS*1.5);
+  const i=Math.min(R.n-1,Math.floor(head/R.dur*R.n));
+  const [x,W,H]=fit(tank);x.clearRect(0,0,W,H);
+  x.fillStyle='rgba(255,255,255,.05)';for(let s=0;s<4;s++){x.beginPath();x.moveTo(W*(0.1+s*0.25),0);x.lineTo(W*(0.2+s*0.25),0);x.lineTo(W*(0.05+s*0.25),H);x.lineTo(W*(-0.02+s*0.25),H);x.fill()}
+  const c=S.mix,cy=H*0.5,x0=W*0.13,x1=W*0.7,full=Math.min(H*0.17,40)*(1-0.5*c),d=R.d[i];
+  const pinch=u=>{const b=Math.exp(-((u-0.55)**2)/0.02);return full*(1-b*(1-d))};
+  x.fillStyle='#e3a72f';x.beginPath();x.roundRect(x0-W*0.09,cy-full*1.5-6,W*0.09,full*3+12,10);x.fill();
+  x.fillStyle='#0b2b29';x.font='600 12px "Nunito Sans",sans-serif';x.textAlign='center';
+  if(W>380)x.fillText(R.Pm[i].toFixed(0)+' cmH₂O',x0-W*0.045,cy+4);
+  const steps=60;
+  x.fillStyle='rgba(191,243,255,.18)';x.beginPath();
+  for(let s=0;s<=steps;s++){const u=s/steps;x.lineTo(x0+u*(x1-x0),cy-pinch(u))}
+  for(let s=steps;s>=0;s--){const u=s/steps;x.lineTo(x0+u*(x1-x0),cy+pinch(u))}x.fill();
+  // wall colour drifts from jelly lilac to straw red as the slider moves
+  const lerp=(a,b)=>Math.round(a+(b-a)*c);x.strokeStyle=`rgb(${lerp(201,232)},${lerp(168,92)},${lerp(232,74)})`;x.lineWidth=5+3*c;
+  for(const sg of [-1,1]){x.beginPath();for(let s=0;s<=steps;s++){const u=s/steps;x.lineTo(x0+u*(x1-x0),cy+sg*(pinch(u)+x.lineWidth/2))}x.stroke()}
+  const q=R.Q[i];x.fillStyle='#bff3ff';
+  for(const b of bubbles){if(!still){b.u+=q*dtS*(0.9+0.7*c);b.u=((b.u%1)+1)%1}const r=pinch(b.u);if(r<2)continue;x.globalAlpha=Math.min(1,Math.abs(q)*3+0.2);x.beginPath();x.arc(x0+b.u*(x1-x0),cy+b.y*r*0.6,Math.max(1.5,Math.min(4,r*0.25)),0,7);x.fill()}
+  x.globalAlpha=1;
+  const lr=Math.min(H*0.32,W*0.13)*(0.75+Math.max(0,R.V[i])*0.6);
+  x.fillStyle='#ff8f78';x.beginPath();x.ellipse(x1+lr*0.95,cy,lr,lr*0.85,0,0,7);x.fill();
+  x.fillStyle='rgba(255,255,255,.35)';x.beginPath();x.ellipse(x1+lr*0.7,cy-lr*0.35,lr*0.25,lr*0.14,-0.5,0,7);x.fill();
+  const eff=R.Pmus[i]/S.thr;if(eff>0.6){x.strokeStyle=`rgba(255,107,74,${Math.min(1,(eff-0.6)*1.6)})`;x.lineWidth=4;x.beginPath();x.ellipse(x1+lr*0.95,cy,lr+6,lr*0.85+6,0,0,7);x.stroke()}
+  if(arFlash>0){x.globalAlpha=arFlash;x.fillStyle='#fff';x.font='600 20px Fredoka,sans-serif';x.fillText('!? '+flashTxt,Math.min(W-90,x1+lr*0.95),Math.max(26,cy-lr-14));x.globalAlpha=1}
+  x.fillStyle='rgba(234,250,247,.85)';x.font='13px "Nunito Sans",sans-serif';x.textAlign='left';
+  x.fillText(fmt.mix(c),x0,cy+full*1.6+24);
+  x.textAlign='right';const mm=Math.floor(head/60),ss=String(Math.floor(head%60)).padStart(2,'0');x.fillText(mm+':'+ss+' of 10:00',W-12,H-12);x.textAlign='left';
+  if(R.cen[i]&&Math.abs(q)<0.02){x.fillStyle='#9fe0ff';x.fillText('central: no effort at all',x0,cy-full*1.6-14)}
+  else if(R.lim[i]){x.fillStyle='#ffb3a3';x.fillText(d<0.4&&q<0.02?'pinched shut':'flow-limited',x0,cy-full*1.6-14)}
+  if(S.mode!=='none'&&S.epap+(S.mode==='bi'?S.ps:0)>16){x.fillStyle='#ffe3a0';x.fillText('leaking',8,Math.max(16,cy-full*1.5-16))}
+  drawEff();drawFlow();
+  if(!still)requestAnimationFrame(frame);
+}
+const ro=new ResizeObserver(()=>{effCache=null;if(still&&R)frame(performance.now())});ro.observe(document.body);
+sync();run();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
