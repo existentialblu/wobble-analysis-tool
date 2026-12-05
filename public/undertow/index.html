@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undertow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+/* Layout idea: one column, summary first, a long chart, then the selected night, then the table. */
+:root{--bg:#f3f5f6;--panel:#ffffff;--ink:#16212b;--muted:#5b6b78;--line:#d6dde2;--accent:#0b6e8a;--series:#257de0;--flag:#b4530a;
+  --display:"Fraunces",Georgia,serif;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e161c;--panel:#16212b;--ink:#e6edf1;--muted:#93a4b0;--line:#2a3944;--accent:#5cc0d8;--series:#338ced;--flag:#e39a4f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e161c;--panel:#16212b;--ink:#e6edf1;--muted:#93a4b0;--line:#2a3944;--accent:#5cc0d8;--series:#338ced;--flag:#e39a4f;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1,h2{font-family:var(--display);margin:0;text-wrap:balance}h2{font-size:19px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+.wat-home-link{display:inline-flex;align-items:center;min-height:38px;padding:8px 13px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--accent);font:600 13px/1.4 var(--body);text-decoration:none}.wat-home-link:hover{border-color:var(--accent)}
+.muted{color:var(--muted)}.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<nav class="wat-home-nav" aria-label="WAT navigation"><a class="wat-home-link" href="https://wobble-analysis-tool.xyz/">← Back to WAT</a></nav>
+
+<style>
+header p{margin:6px 0 0;max-width:68ch}h1{font-size:34px;letter-spacing:-.01em}
+</style>
+<header>
+  <h1>Undertow</h1>
+  <p class="muted">Each heartbeat nudges the air in your mask. This reads that ripple out of ResMed flow data and gives you a heart-rate trace for every night on the card, then looks for the nights your body was working harder than your breathing shows.</p>
+</header>
+
+<style>
+.load{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.load input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+details{margin-top:12px}summary{cursor:pointer;color:var(--muted)}
+.opts{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}.opts label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}.opts input{width:110px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+</style>
+<section aria-labelledby="h-load">
+  <h2 id="h-load">Load your nights</h2>
+  <p class="muted" style="margin:6px 0 12px">Pick the DATALOG folder from your SD card, or any set of <span class="num">_BRP.edf</span> files. Everything is processed in this browser tab and nothing is uploaded. Files it has already read are skipped, so after the first run only new nights take time.</p>
+  <div class="load">
+    <label><input type="file" id="pick-folder" webkitdirectory multiple><button type="button" class="primary" id="btn-folder">Choose DATALOG folder</button></label>
+    <label><input type="file" id="pick-files" accept=".edf" multiple><button type="button" id="btn-files">Choose BRP files</button></label>
+    <button type="button" id="btn-clear">Forget all nights</button>
+    <span id="status" class="muted" role="status"></span>
+  </div>
+  <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+  <details><summary>Settings</summary>
+    <div class="opts">
+      <label for="opt-slow">Paced-breathing cutoff (breaths/min)<input id="opt-slow" type="number" step="0.5" value="12.5"></label>
+      <label for="opt-lo">Lowest heart rate to consider<input id="opt-lo" type="number" value="42"></label>
+      <label for="opt-hi">Highest heart rate to consider<input id="opt-hi" type="number" value="82"></label>
+    </div>
+    <p class="muted" style="font-size:13px;max-width:68ch">Breathing slower than the cutoff is treated as awake paced breathing and left out. A narrow heart-rate range keeps the tracker from locking onto a breathing sideband, so widen it only if your sleeping rate sits outside it. Changes apply to nights loaded afterwards; use Forget all nights to re-run everything with new settings.</p>
+  </details>
+</section>
+
+<style>
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px}.chip.ex{border-color:var(--flag);color:var(--flag)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+select{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+.chart{width:100%;overflow-x:auto}.chart svg{display:block;width:100%;height:auto;min-width:560px}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:13px;display:none;z-index:5;max-width:240px}
+</style>
+<section aria-labelledby="h-long">
+  <div class="row">
+    <h2 id="h-long">Across nights</h2>
+    <label for="metric" class="muted">Show <select id="metric"></select></label>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="chart" id="long"></div>
+  <p class="muted" id="long-note" style="font-size:13px;margin:8px 0 0"></p>
+</section>
+
+<style>
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px}.tile b{display:block;font:500 20px var(--mono);font-variant-numeric:tabular-nums}.tile span{font-size:12px;color:var(--muted)}
+.rate{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.rate button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+</style>
+<section aria-labelledby="h-night">
+  <div class="row"><h2 id="h-night">Night</h2>
+    <div class="rate" id="rate" role="group" aria-label="How you felt the next day"><span class="muted">How did you feel?</span></div></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="chart" id="trace"></div>
+</section>
+
+<style>
+.corr{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:10px}
+.corr div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
+</style>
+<section aria-labelledby="h-fit">
+  <h2 id="h-fit">Does it track how you feel?</h2>
+  <p class="muted" id="fit-note" style="max-width:68ch;margin:6px 0 0"></p>
+  <div class="corr" id="corr"></div>
+</section>
+
+<style>
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:500}th:first-child,td:first-child{text-align:left}tbody tr{cursor:pointer}tbody tr:hover,tbody tr.sel{background:var(--bg)}
+td.flag{color:var(--flag)}#csv{width:100%;height:120px;margin-top:10px;display:none;font:12px var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+</style>
+<section aria-labelledby="h-table">
+  <div class="row"><h2 id="h-table">All nights</h2><button type="button" id="btn-copy">Copy as CSV</button></div>
+  <textarea id="csv" aria-label="CSV of all nights" readonly></textarea>
+  <div class="tw"><table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+</section>
+
+<section aria-labelledby="h-how">
+  <h2 id="h-how">How it works, and what it can't do</h2>
+  <p style="max-width:68ch">The flow signal is filtered to 3–9 Hz, where the heartbeat's kick lives, and only exhale tails are kept. A spectrogram of what remains shows a line at the heart rate with fainter copies one breathing rate above and below it, and a tracker follows the centre line through the night.</p>
+  <p style="max-width:68ch" class="muted">This is a minutes-scale trend, not beat-to-beat data, so it cannot give you RMSSD. It was checked against a wrist tracker on two nights from one person. Strain is each night's distance from your own typical night, averaged over the heart-rate measures and time to fall asleep; it means little until you have a few dozen nights loaded, and it is a guess at what matters until your ratings say otherwise. None of this is a medical measurement.</p>
+  <p style="max-width:68ch"><strong>This is not a breathing metric.</strong> The flow signal is only the carrier. Four of the five inputs to Strain are heart rate and the fifth is time spent in slow breathing before sleep; none of them measure breathing stability, flow limitation or how hard the machine worked. Heart rate also moves with illness, hormones, medication, season, temperature, food and alcohol, so a high-strain night says your body was busy, not that your therapy was off.</p>
+</section>
+
+<div class="tip" id="tip"></div>
+</main>
+<script id="core-src">
+// ---- Undertow core: heart rate from PAP flow (cardiogenic ripple) ----
+const SOS_BP39=[[0.15139232705823127,0.0,-0.15139232705823127,1.0,-0.08884304298544572,0.03142626604335113],[1.0,2.0,1.0,1.0,0.9449500968923551,0.5595577523301303],[1.0,-2.0,1.0,1.0,-1.1244384314300515,0.5972769008526478]];
+const SOS_LP2=[[0.04613180209331293,0.09226360418662587,0.04613180209331293,1.0,-1.3072850288493236,0.4918122372225753]];
+const SOS_LP4=[[0.1453238838770424,0.2906477677540848,0.1453238838770424,1.0,-0.6710290907740961,0.2523246262822658]];
+function sosPass(x,sos){ // in place, forward, O(n * sections)
+  for(const s of sos){const b0=s[0],b1=s[1],b2=s[2],a1=s[4],a2=s[5];let z1=0,z2=0;
+    for(let i=0;i<x.length;i++){const v=x[i],y=b0*v+z1;z1=b1*v-a1*y+z2;z2=b2*v-a2*y;x[i]=y;}}
+}
+function filtfilt(x,sos){const y=Float64Array.from(x);sosPass(y,sos);y.reverse();sosPass(y,sos);y.reverse();return y;}
+function parseEDF(buf){
+  const u8=new Uint8Array(buf),td=new TextDecoder('latin1');const s=(a,b)=>td.decode(u8.subarray(a,b)).trim();
+  if(u8.length<256) throw new Error('not an EDF file');
+  const hb=parseInt(s(184,192)),ns=parseInt(s(252,256)),dur=parseFloat(s(244,252));
+  const d=s(168,176).split('.').map(Number),t=s(176,184).split('.').map(Number);
+  const start=new Date(2000+d[2],d[1]-1,d[0],t[0],t[1],t[2]);
+  let p=256;const fld=w=>{const o=[];for(let i=0;i<ns;i++)o.push(s(p+i*w,p+(i+1)*w));p+=ns*w;return o;};
+  const labels=fld(16);fld(80);fld(8);const pmin=fld(8).map(Number),pmax=fld(8).map(Number),dmin=fld(8).map(Number),dmax=fld(8).map(Number);fld(80);const nsamp=fld(8).map(Number);
+  const recSamples=nsamp.reduce((a,b)=>a+b,0),nrec=Math.floor((u8.length-hb)/(recSamples*2));
+  const dv=new DataView(buf,hb);
+  function signal(idx){const n=nsamp[idx],out=new Float64Array(n*nrec);let off=0;for(let i=0;i<idx;i++)off+=nsamp[i];
+    const sc=(pmax[idx]-pmin[idx])/(dmax[idx]-dmin[idx]);
+    for(let r=0;r<nrec;r++){const base=(r*recSamples+off)*2;for(let j=0;j<n;j++)out[r*n+j]=(dv.getInt16(base+j*2,true)-dmin[idx])*sc+pmin[idx];}
+    return out;}
+  return {start,labels,nsamp,dur,nrec,signal};
+}
+function medianWindow(x,half){ // sliding median, exact: keeps the window sorted, binary-search insert/remove. O(n * w) moves, no per-step sort
+  const n=x.length,out=new Float64Array(n),w=new Float64Array(2*half+2);let len=0;
+  const find=v=>{let lo=0,hi=len;while(lo<hi){const m=(lo+hi)>>1;if(w[m]<v)lo=m+1;else hi=m;}return lo;};
+  const add=v=>{const p=find(v);w.copyWithin(p+1,p,len);w[p]=v;len++;};
+  const del=v=>{const p=find(v);w.copyWithin(p,p+1,len);len--;};
+  for(let j=0;j<=Math.min(n-1,half);j++)add(x[j]);
+  for(let i=0;i<n;i++){
+    if(i>0){if(i+half<n)add(x[i+half]);if(i-half-1>=0)del(x[i-half-1]);}
+    out[i]=w[len>>1];
+  }
+  return out;
+}
+function segmentBreaths(flowLmin,fs){
+  const f=filtfilt(flowLmin,SOS_LP2),n=f.length;
+  const m=Math.floor(n/fs),dec=new Float64Array(m);for(let i=0;i<m;i++)dec[i]=f[i*fs];
+  const base=medianWindow(dec,30);
+  const fc=new Float64Array(n);for(let i=0;i<n;i++){const q=i/fs,k=Math.min(m-1,Math.floor(q)),k2=Math.min(m-1,k+1);fc[i]=f[i]-(base[k]+(base[k2]-base[k])*(q-k));}
+  const th=1.5;let state=0;const ins=[],exs=[];
+  const back=(i,sg)=>{while(i>0&&fc[i]*sg>0)i--;return i;};
+  for(let i=0;i<n;i++){const v=fc[i];if(state<=0&&v>th){state=1;ins.push(back(i,1));}else if(state>=0&&v<-th){if(state===1)exs.push(back(i,-1));state=-1;}}
+  const br=[];const N=Math.min(ins.length-1,exs.length);
+  for(let j=0;j<N;j++){const s=ins[j],e=exs[j],nx=ins[j+1];if(!(s<e&&e<nx))continue;let vt=0,pk=0,pke=0;for(let i=s;i<e;i++){vt+=fc[i];if(fc[i]>pk)pk=fc[i];}for(let i=e;i<nx;i++)if(-fc[i]>pke)pke=-fc[i];
+    br.push({t:s/fs,ti:(e-s)/fs,te:(nx-e)/fs,vt:vt/fs/60*1000,pk,pke});}
+  return br;
+}
+function fftRadix2(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+  for(let len=2;len<=n;len<<=1){const ang=-2*Math.PI/len,wr=Math.cos(ang),wi=Math.sin(ang);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const a=i+k,b=a+len/2,xr=re[b]*cr-im[b]*ci,xi=re[b]*ci+im[b]*cr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;}}}}
+function interp(xq,xs,ys){ // xs ascending
+  let lo=0,hi=xs.length-1;if(xq<=xs[0])return ys[0];if(xq>=xs[hi])return ys[hi];
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(xs[mid]<=xq)lo=mid;else hi=mid;}
+  return ys[lo]+(ys[hi]-ys[lo])*(xq-xs[lo])/(xs[hi]-xs[lo]);
+}
+// One session -> {frames:[{t,hr,rr,conf}], breaths}
+function analyseSession(flowLs,fs,opt){
+  opt=Object.assign({hrLo:42,hrHi:82,pen:1.2},opt||{});
+  if(Math.round(fs)!==25) throw new Error('expected 25 Hz flow, got '+fs);
+  const n=flowLs.length,flow=new Float64Array(n);for(let i=0;i<n;i++)flow[i]=flowLs[i]*60;
+  const br=segmentBreaths(flow,fs);if(br.length<200)return null;
+  const y=filtfilt(flow,SOS_BP39);const mask=new Uint8Array(n).fill(1);
+  for(const b of br){const a0=Math.max(0,Math.floor((b.t-0.3)*fs)),e0=Math.min(n,Math.floor((b.t+b.ti+0.45)*fs));mask.fill(0,a0,e0);}
+  const env=new Float64Array(n);const vals=[];for(let i=0;i<n;i++){if(mask[i]){env[i]=y[i]*y[i];if(i%7===0)vals.push(env[i]);}}
+  vals.sort((a,b)=>a-b);const cap=vals[Math.floor(vals.length*0.99)]||1;for(let i=0;i<n;i++)if(env[i]>cap)env[i]=cap;
+  const envs=filtfilt(env,SOS_LP4);const m=Math.floor(n/5),e5=new Float64Array(m);let mean=0;for(let i=0;i<m;i++){e5[i]=envs[i*5];mean+=e5[i];}mean/=m;
+  const seg=900,hop=150,nfft=4096,fs5=5;const win=new Float64Array(seg);for(let i=0;i<seg;i++)win[i]=0.5-0.5*Math.cos(2*Math.PI*i/seg);
+  const kLo=Math.floor(30/60*nfft/fs5),kHi=Math.ceil(170/60*nfft/fs5),nb=kHi-kLo+1;const bpm=new Float64Array(nb);for(let k=0;k<nb;k++)bpm[k]=(k+kLo)*fs5/nfft*60;
+  const bt=br.map(b=>b.t),rrRaw=Float64Array.from(br,b=>60/(b.ti+b.te)),rrMed=medianWindow(rrRaw,20);
+  const cand=[];for(let c=opt.hrLo;c<opt.hrHi;c+=0.25)cand.push(c);const nc=cand.length;
+  const nf=Math.max(0,Math.floor((m-seg)/hop)+1);if(nf<4)return null;
+  const score=new Array(nf),times=new Float64Array(nf),rrF=new Float64Array(nf);
+  const re=new Float64Array(nfft),im=new Float64Array(nfft),L=new Float64Array(nb),tmp=new Float64Array(nb);
+  const at=q=>{const x=(q/60*nfft/fs5)-kLo;if(x<0||x>=nb-1)return 0;const k=Math.floor(x);return L[k]+(L[k+1]-L[k])*(x-k);};
+  for(let f=0;f<nf;f++){re.fill(0);im.fill(0);let mu=0;for(let i=0;i<seg;i++)mu+=e5[f*hop+i];mu/=seg;for(let i=0;i<seg;i++)re[i]=(e5[f*hop+i]-mu)*win[i];
+    fftRadix2(re,im);for(let k=0;k<nb;k++){const a=re[k+kLo],b=im[k+kLo];L[k]=Math.log(a*a+b*b+1e-12);}
+    // median over 30-150 bpm
+    let cnt=0;for(let k=0;k<nb&&bpm[k]<=150;k++)tmp[cnt++]=L[k];const srt=tmp.subarray(0,cnt).slice().sort();const med=srt[cnt>>1];
+    for(let k=0;k<nb;k++)L[k]=Math.max(0,L[k]-med);
+    times[f]=(f*hop+seg/2)/fs5;const rr=interp(times[f],bt,rrMed);rrF[f]=rr;
+    const sc=new Float32Array(nc);for(let c=0;c<nc;c++){const q=cand[c],lo=q-rr>25?at(q-rr):0,hi=at(q+rr);sc[c]=at(q)+0.7*Math.min(lo,hi)+0.3*(lo+hi)/2+0.4*at(2*q);}
+    score[f]=sc;}
+  // Viterbi: O(frames * cand^2)
+  // Viterbi with an L1 jump penalty. The best predecessor for every candidate comes from two sweeps
+  // (one upward, one downward), so each frame costs O(candidates) instead of O(candidates^2), with the same answer.
+  let dp=Float32Array.from(score[0]);const bp=new Array(nf);const step=Math.fround(0.25*opt.pen);
+  const up=new Float32Array(nc),upI=new Uint16Array(nc);
+  for(let f=1;f<nf;f++){const nd=new Float32Array(nc),b=new Uint16Array(nc);
+    up[0]=dp[0];upI[0]=0;for(let c=1;c<nc;c++){const v=Math.fround(up[c-1]-step);if(dp[c]>v){up[c]=dp[c];upI[c]=c;}else{up[c]=v;upI[c]=upI[c-1];}}
+    let dv=dp[nc-1],di=nc-1;
+    for(let c=nc-1;c>=0;c--){if(c<nc-1){const v=Math.fround(dv-step);if(dp[c]>=v){dv=dp[c];di=c;}else dv=v;}
+      if(up[c]>=dv){nd[c]=up[c]+score[f][c];b[c]=upI[c];}else{nd[c]=dv+score[f][c];b[c]=di;}}
+    dp=nd;bp[f]=b;}
+  let bi=0;for(let c=1;c<nc;c++)if(dp[c]>dp[bi])bi=c;const path=new Uint16Array(nf);path[nf-1]=bi;for(let f=nf-1;f>0;f--)path[f-1]=bp[f][path[f]];
+  const frames=[];for(let f=0;f<nf;f++)frames.push({t:times[f],hr:cand[path[f]],rr:rrF[f],conf:score[f][path[f]]});
+  return {frames,breaths:br,dur:n/fs};
+}
+// Combine sessions of one night into metrics. sessions: [{start:Date, res}]
+function nightMetrics(sessions,opt){
+  opt=Object.assign({slowRR:12.5},opt||{});
+  sessions=sessions.filter(s=>s.res).sort((a,b)=>a.start-b.start);if(!sessions.length)return null;
+  const t0=sessions[0].start.getTime();const fr=[],brs=[];let hours=0;
+  for(const s of sessions){const off=(s.start.getTime()-t0)/1000;hours+=s.res.dur/3600;for(const f of s.res.frames)fr.push({t:f.t+off,hr:f.hr,rr:f.rr,conf:f.conf});
+    const b=s.res.breaths,rr=medianWindow(Float64Array.from(b,x=>60/(x.ti+x.te)),30);b.forEach((x,i)=>brs.push({t:x.t+off,tt:x.ti+x.te,vt:x.vt,pk:x.pk,pke:x.pke,slow:rr[i]<opt.slowRR}));}
+  // smooth HR (median of 9 frames)
+  const hrS=medianWindow(Float64Array.from(fr,f=>f.hr),4);fr.forEach((f,i)=>f.hr=hrS[i]);
+  // sleep onset: first frame where it and the next 10 (5 min) are all non-slow
+  let on=-1;for(let i=0;i+10<fr.length;i++){let ok=true;for(let j=0;j<=10;j++)if(fr[i+j].rr<opt.slowRR){ok=false;break;}if(ok){on=i;break;}}
+  if(on<0)return null;
+  const sl=fr.filter((f,i)=>i>=on&&f.rr>=opt.slowRR);if(sl.length<40)return null;
+  const hrs=sl.map(f=>f.hr),srt=[...hrs].sort((a,b)=>a-b),q=p=>srt[Math.min(srt.length-1,Math.floor(p*srt.length))];
+  const mean=hrs.reduce((a,b)=>a+b,0)/hrs.length,sd=Math.sqrt(hrs.reduce((a,b)=>a+(b-mean)**2,0)/hrs.length);
+  const tOn=fr[on].t,first=sl.filter(f=>f.t<tOn+1800).map(f=>f.hr),half=sl[0].t+(sl[sl.length-1].t-sl[0].t)/2;
+  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN;
+  const h1=avg(sl.filter(f=>f.t<half).map(f=>f.hr)),h2=avg(sl.filter(f=>f.t>=half).map(f=>f.hr));
+  // disturbances: odd breaths vs running median (41 breaths), clustered within 20 s
+  const sb=brs.filter(b=>!b.slow);const med=k=>medianWindow(Float64Array.from(sb,b=>b[k]),20);const mt=med('tt'),mv=med('vt'),mpe=med('pke'),mpk=med('pk');
+  let ev=0,last=-1e9,sleepSec=0;sb.forEach((b,i)=>{sleepSec+=b.tt;const odd=b.tt>1.7*mt[i]||b.tt<0.5*mt[i]||b.pke>2*mpe[i]||b.pk>2.2*mpk[i]||b.vt>2.2*mv[i]||b.vt<0.25*mv[i];if(odd){if(b.t-last>20)ev++;last=b.t;}});
+  // ventilation early (first 3 h of sleep) vs later
+  const mvOf=a=>{let v=0,s=0;for(const b of a){v+=b.vt;s+=b.tt;}return s?v/1000/(s/60):NaN;};
+  const early=mvOf(sb.filter(b=>b.t<tOn+10800)),late=mvOf(sb.filter(b=>b.t>=tOn+10800));
+  return {start:sessions[0].start,hours,latencyMin:tOn/60,sleepHours:sleepSec/3600,hrOnset:avg(first),hrMean:mean,hrSD:sd,hrLow:q(0.05),hrPeak:q(0.95),hump:h1-h2,
+    distPerHr:ev/(sleepSec/3600),mvEarly:early,mvLate:late,mvRatio:early/late,conf:avg(sl.map(f=>f.conf)),
+    trace:sl.map(f=>[+(f.t/3600).toFixed(3),f.hr])};
+}
+
+
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const METRICS=[
+  {k:'strain',name:'Strain',unit:'',d:2,inScore:false,tip:'Distance from your typical night'},
+  {k:'hrMean',name:'Mean sleeping heart rate',unit:'bpm',d:1,inScore:true},
+  {k:'hrOnset',name:'Heart rate at sleep onset',unit:'bpm',d:1,inScore:true},
+  {k:'hrPeak',name:'Peak heart rate (95th pct)',unit:'bpm',d:1,inScore:false},
+  {k:'hrSD',name:'Heart-rate wander (SD)',unit:'bpm',d:1,inScore:true},
+  {k:'hump',name:'First half minus second half',unit:'bpm',d:1,inScore:true},
+  {k:'latencyMin',name:'Slow breathing before sleep',unit:'min',d:0,inScore:true},
+  {k:'distPerHr',name:'Breathing disturbances',unit:'/h',d:1,inScore:false},
+  {k:'mvRatio',name:'Early vs late ventilation',unit:'×',d:2,inScore:false},
+  {k:'sleepHours',name:'Sleep-like breathing',unit:'h',d:1,inScore:false}
+];
+const STORE='undertow.v2';
+let nights={},ratings={},done={},selected=null,weights=null,weakCut=2.5,busy=false;
+function load(){try{const s=JSON.parse(localStorage.getItem(STORE)||'{}');nights=s.nights||{};ratings=s.ratings||{};done=s.done||{};}catch(e){nights={};ratings={};done={};}}
+function save(){try{localStorage.setItem(STORE,JSON.stringify({nights,ratings,done}));}catch(e){}}
+const real=()=>Object.values(nights);
+function list(){return real().sort((a,b)=>a.key<b.key?-1:1);}
+const fmtDate=k=>k.slice(0,4)+'-'+k.slice(4,6)+'-'+k.slice(6,8);
+const fmt=(v,d)=>v==null||!isFinite(v)?'–':v.toFixed(d);
+const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[s.length>>1]:NaN;};
+
+// Spearman rank correlation, ties get average rank. O(n log n).
+function ranks(a){const idx=a.map((v,i)=>i).sort((i,j)=>a[i]-a[j]),r=new Array(a.length);for(let i=0;i<idx.length;){let j=i;while(j+1<idx.length&&a[idx[j+1]]===a[idx[i]])j++;const rk=(i+j)/2+1;for(let k=i;k<=j;k++)r[idx[k]]=rk;i=j+1;}return r;}
+function spearman(x,y){const n=x.length;if(n<3)return NaN;const rx=ranks(x),ry=ranks(y),mx=(n+1)/2;let sxy=0,sx=0,sy=0;for(let i=0;i<n;i++){sxy+=(rx[i]-mx)*(ry[i]-mx);sx+=(rx[i]-mx)**2;sy+=(ry[i]-mx)**2;}return sx&&sy?sxy/Math.sqrt(sx*sy):NaN;}
+
+// Strain: robust z of each scored metric against the loaded nights, weighted. Recomputed once per change, not per render.
+function computeStrain(){
+  const L=list(),sc=METRICS.filter(m=>m.inScore);const rated=L.filter(n=>ratings[n.key]);
+  weights=null;let fitted=false;
+  if(rated.length>=10){weights={};for(const m of sc){const rho=spearman(rated.map(n=>n[m.k]),rated.map(n=>ratings[n.key]));weights[m.k]=isFinite(rho)?-rho:0;}fitted=Object.values(weights).some(w=>Math.abs(w)>0.05);if(!fitted)weights=null;}
+  const stats={};for(const m of sc){const v=L.map(n=>n[m.k]).filter(isFinite),med=median(v),mad=median(v.map(x=>Math.abs(x-med)))*1.4826;stats[m.k]={med,s:mad||1};}
+  for(const n of L){if(L.length<5){n.strain=null;continue;}let num=0,den=0;for(const m of sc){const w=weights?weights[m.k]:1;if(!isFinite(n[m.k]))continue;num+=w*Math.max(-3,Math.min(3,(n[m.k]-stats[m.k].med)/stats[m.k].s));den+=Math.abs(w);}n.strain=den?num/den:null;}
+  return {fitted,nRated:rated.length};
+}
+
+// ---------- charts (SVG, one y axis each) ----------
+const tip=$('tip');
+function showTip(e,html){tip.innerHTML=html;tip.style.display='block';const w=tip.offsetWidth;tip.style.left=Math.min(window.innerWidth-w-8,e.clientX+12)+'px';tip.style.top=(e.clientY+14)+'px';}
+function hideTip(){tip.style.display='none';}
+function niceTicks(lo,hi,n){const span=hi-lo||1,step0=span/n,mag=10**Math.floor(Math.log10(step0)),f=step0/mag,step=(f<1.5?1:f<3?2:f<7?5:10)*mag,t=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)t.push(+v.toFixed(6));return t;}
+function svgEl(tag,attrs,parent){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+function frame(host,W,H,ylo,yhi,yLabel){
+  host.innerHTML='';const svg=svgEl('svg',{viewBox:`0 0 ${W} ${H}`,role:'img'},host);const P={l:46,r:14,t:26,b:28};
+  const y=v=>P.t+(H-P.t-P.b)*(1-(v-ylo)/(yhi-ylo));
+  for(const t of niceTicks(ylo,yhi,5)){svgEl('line',{x1:P.l,x2:W-P.r,y1:y(t),y2:y(t),stroke:'var(--line)','stroke-width':1},svg);const tx=svgEl('text',{x:P.l-6,y:y(t)+4,'text-anchor':'end','font-size':11,fill:'var(--muted)'},svg);tx.textContent=t;}
+  const yl=svgEl('text',{x:P.l,y:14,'font-size':12,fill:'var(--muted)'},svg);yl.textContent=yLabel;
+  return {svg,P,y};
+}
+function drawLong(){
+  const L=list(),m=METRICS.find(x=>x.k===$('metric').value),host=$('long'),pts=L.map((n,i)=>({n,i,v:n[m.k]})).filter(p=>p.v!=null&&isFinite(p.v));
+  if(!pts.length){host.innerHTML='<p class="muted">'+(m.k==='strain'?'Strain needs at least five nights to compare against. Load more nights, or pick another measure.':'Nothing to show yet.')+'</p>';return;}
+  const W=1040,H=300;let lo=Math.min(...pts.map(p=>p.v)),hi=Math.max(...pts.map(p=>p.v));const pad=(hi-lo||1)*0.12;lo-=pad;hi+=pad;if(m.k==='strain'){lo=Math.min(lo,-0.5);hi=Math.max(hi,0.5);}
+  const {svg,P,y}=frame(host,W,H,lo,hi,m.name+(m.unit?' ('+m.unit+')':''));
+  const x=i=>L.length===1?(W+P.l-P.r)/2:P.l+10+(W-P.l-P.r-20)*i/(L.length-1);
+  if(m.k==='strain')svgEl('line',{x1:P.l,x2:W-P.r,y1:y(0),y2:y(0),stroke:'var(--muted)','stroke-width':1},svg);
+  if(pts.length>1)svgEl('path',{d:pts.map((p,j)=>(j?'L':'M')+x(p.i).toFixed(1)+' '+y(p.v).toFixed(1)).join(''),fill:'none',stroke:'var(--series)','stroke-width':pts.length>120?1:2,'stroke-linejoin':'round'},svg);
+  const r=pts.length>200?2:pts.length>60?3:4.5;
+  for(const p of pts){const sel=p.n.key===selected;svgEl('circle',{cx:x(p.i),cy:y(p.v),r:sel?r+2.5:r,fill:'var(--series)',stroke:'var(--panel)','stroke-width':2},svg);}
+  // x labels: first, last, and a few between
+  const nl=Math.min(L.length,6);for(let j=0;j<nl;j++){const i=nl===1?0:Math.round(j*(L.length-1)/(nl-1));const t=svgEl('text',{x:x(i),y:H-P.b+14,'text-anchor':j===0&&nl>1?'start':j===nl-1&&nl>1?'end':'middle','font-size':11,fill:'var(--muted)'},svg);t.textContent=fmtDate(L[i].key);}
+  // hover/click layer: nearest night by x
+  const hit=svgEl('rect',{x:P.l,y:P.t,width:W-P.l-P.r,height:H-P.t-P.b,fill:'transparent',style:'cursor:pointer'},svg);
+  const near=e=>{const b=svg.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*W;let best=pts[0];for(const p of pts)if(Math.abs(x(p.i)-px)<Math.abs(x(best.i)-px))best=p;return best;};
+  hit.addEventListener('mousemove',e=>{const p=near(e);showTip(e,'<b>'+fmtDate(p.n.key)+'</b><br>'+m.name+': '+fmt(p.v,m.d)+' '+m.unit+(ratings[p.n.key]?'<br>Felt: '+ratings[p.n.key]+'/5':''));});
+  hit.addEventListener('mouseleave',hideTip);hit.addEventListener('click',e=>{selected=near(e).n.key;render();});
+}
+function drawTrace(n){
+  const host=$('trace');if(!n||!n.trace||!n.trace.length){host.innerHTML='';return;}
+  const W=1040,H=260,tr=n.trace;let lo=Math.min(...tr.map(p=>p[1]))-3,hi=Math.max(...tr.map(p=>p[1]))+3;const tmax=Math.max(...tr.map(p=>p[0]));
+  const {svg,P,y}=frame(host,W,H,lo,hi,'Heart rate (bpm) by hours since mask on');const x=t=>P.l+(W-P.l-P.r)*t/Math.max(tmax,1);
+  svgEl('path',{d:tr.map((p,j)=>(j?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join(''),fill:'none',stroke:'var(--series)','stroke-width':2,'stroke-linejoin':'round'},svg);
+  for(let h=0;h<=tmax;h++){const t=svgEl('text',{x:x(h),y:H-P.b+14,'text-anchor':'middle','font-size':11,fill:'var(--muted)'},svg);t.textContent=h;}
+  const cur=svgEl('line',{y1:P.t,y2:H-P.b,stroke:'var(--muted)','stroke-width':1,visibility:'hidden'},svg),dot=svgEl('circle',{r:4.5,fill:'var(--series)',stroke:'var(--panel)','stroke-width':2,visibility:'hidden'},svg);
+  const hit=svgEl('rect',{x:P.l,y:P.t,width:W-P.l-P.r,height:H-P.t-P.b,fill:'transparent'},svg);
+  hit.addEventListener('mousemove',e=>{const b=svg.getBoundingClientRect(),t=((e.clientX-b.left)/b.width*W-P.l)/(W-P.l-P.r)*Math.max(tmax,1);let best=tr[0];for(const p of tr)if(Math.abs(p[0]-t)<Math.abs(best[0]-t))best=p;
+    cur.setAttribute('x1',x(best[0]));cur.setAttribute('x2',x(best[0]));cur.setAttribute('visibility','visible');dot.setAttribute('cx',x(best[0]));dot.setAttribute('cy',y(best[1]));dot.setAttribute('visibility','visible');
+    const clock=new Date(n.startMs+best[0]*3600e3);showTip(e,'<b>'+best[1].toFixed(1)+' bpm</b><br>'+best[0].toFixed(1)+' h in · '+clock.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));});
+  hit.addEventListener('mouseleave',()=>{hideTip();cur.setAttribute('visibility','hidden');dot.setAttribute('visibility','hidden');});
+}
+
+// ---------- render ----------
+function render(){
+  const L=list(),fit=computeStrain();
+  if(!L.length){$('chips').innerHTML='';$('long').innerHTML='<p class="muted">No nights loaded yet. Choose your DATALOG folder above and the chart fills in as each night is read.</p>';$('long-note').textContent='';
+    $('h-night').textContent='Night';$('tiles').innerHTML='';$('trace').innerHTML='';$('rate').querySelectorAll('button').forEach(b=>b.remove());
+    $('fit-note').textContent='Once nights are loaded you can rate how you felt after each one, and this section shows which measures move with your ratings.';$('corr').innerHTML='';$('thead').innerHTML='';$('tbody').innerHTML='';return;}
+  if(!selected||!L.find(n=>n.key===selected))selected=L[L.length-1].key;const n=L.find(x=>x.key===selected);
+  const chips=[];
+  chips.push('<span class="chip">'+L.length+' night'+(L.length===1?'':'s')+'</span>');
+  const cs=L.map(x=>x.conf).sort((p,q)=>p-q);weakCut=L.length>=40?cs[Math.floor(L.length*0.03)]:2.5;const weak=L.filter(x=>x.conf<weakCut).length;if(weak)chips.push('<span class="chip ex">'+weak+' with the faintest ripple (bottom 3%), treat with suspicion</span>');
+  $('chips').innerHTML=chips.join('');
+  $('long-note').textContent=L.length<5?'Strain appears once five nights are loaded, since it compares each night with your own typical one.':(fit.fitted?'Strain is weighted by how each measure has tracked your own ratings.':'Strain weights every measure equally until ten nights are rated.');
+  drawLong();
+  $('h-night').textContent='Night of '+fmtDate(n.key);
+  $('tiles').innerHTML=METRICS.map(m=>'<div class="tile"><b>'+fmt(n[m.k],m.d)+(m.unit&&n[m.k]!=null?'<small style="font-size:12px"> '+m.unit+'</small>':'')+'</b><span>'+m.name+'</span></div>').join('');
+  const rate=$('rate');rate.querySelectorAll('button').forEach(b=>b.remove());
+  ['terrible','rough','okay','good','great'].forEach((w,i)=>{const b=document.createElement('button');b.type='button';b.textContent=(i+1)+' '+w;b.setAttribute('aria-pressed',ratings[n.key]===i+1);
+    b.addEventListener('click',()=>{if(ratings[n.key]===i+1)delete ratings[n.key];else ratings[n.key]=i+1;save();render();});rate.appendChild(b);});
+  drawTrace(n);
+  // correlation panel
+  const rated=L.filter(x=>ratings[x.key]);
+  if(rated.length<8){$('fit-note').textContent='Rate how you felt after each night (select a night, then pick 1 to 5). After 8 rated nights this shows which measures move with your ratings; after 10, Strain is re-weighted to match. '+rated.length+' rated so far.';$('corr').innerHTML='';}
+  else{$('fit-note').textContent='Rank correlation between each measure and your ratings across '+rated.length+' rated nights. Negative means higher values go with worse days. With this few nights, anything between about −0.3 and +0.3 is noise.';
+    $('corr').innerHTML=METRICS.filter(m=>m.k!=='strain').map(m=>{const ok=rated.filter(x=>isFinite(x[m.k]));const rho=spearman(ok.map(x=>x[m.k]),ok.map(x=>ratings[x.key]));return '<div><span>'+m.name+'</span><span class="num">'+(isFinite(rho)?(rho>0?'+':'')+rho.toFixed(2):'–')+'</span></div>';}).join('');}
+  // table
+  $('thead').innerHTML='<th>Night</th><th>Mask on</th>'+METRICS.map(m=>'<th>'+m.name+'</th>').join('')+'<th>Felt</th>';
+  $('tbody').innerHTML=L.slice().reverse().map(x=>'<tr data-k="'+x.key+'" tabindex="0" class="'+(x.key===selected?'sel':'')+'"><td>'+fmtDate(x.key)+'</td><td class="num">'+new Date(x.startMs).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'</td>'+METRICS.map(m=>'<td class="num'+(x.conf<weakCut?' flag':'')+'">'+fmt(x[m.k],m.d)+'</td>').join('')+'<td class="num">'+(ratings[x.key]||'–')+'</td></tr>').join('');
+}
+$('tbody').addEventListener('click',e=>{const tr=e.target.closest('tr');if(tr){selected=tr.dataset.k;render();window.scrollTo({top:$('h-night').getBoundingClientRect().top+window.scrollY-20});}});
+$('tbody').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr');if(tr){selected=tr.dataset.k;render();}}});
+$('metric').innerHTML=METRICS.map(m=>'<option value="'+m.k+'">'+m.name+'</option>').join('');$('metric').value='hrMean';
+$('metric').addEventListener('change',drawLong);
+
+// ---------- loading ----------
+// A night is a run of sessions with gaps under an hour, wherever the card's noon folder boundary falls.
+// Short runs (naps, mask tests) are dropped; if two runs land on one date the longer is kept.
+const GAP_MS=3600e3,MIN_HOURS=3;
+function dateKey(start){const d=new Date(start.getTime()-12*3600e3);return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');}
+function processBuffer(buf,opt){ // runs in a worker, or on the page if workers are unavailable
+  const edf=parseEDF(buf),i=edf.labels.findIndex(l=>/^Flow/i.test(l));if(i<0||edf.nrec<1)return null;
+  const t0=edf.start.getTime(),res=edf.nrec>=20?analyseSession(edf.signal(i),edf.nsamp[i]/edf.dur,opt):null;
+  return {t0,t1:t0+edf.nrec*edf.dur*1000,res};
+}
+function makeWorkers(n){
+  try{const src=$('core-src').textContent+'\n'+processBuffer.toString()+'\nonmessage=e=>{let out=null,err=null;try{out=processBuffer(e.data.buf,e.data.opt);}catch(x){err=String(x);}postMessage({id:e.data.id,out,err});};';
+    const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));const ws=[];for(let i=0;i<n;i++)ws.push(new Worker(url));return ws;}catch(e){return [];}
+}
+const fmtDur=s=>s<90?Math.round(s)+' s':Math.round(s/60)+' min';
+function setBusy(b){busy=b;for(const id of ['btn-folder','btn-files','btn-clear'])$(id).disabled=b;}
+async function ingest(fileList){
+  if(busy)return;
+  const all=[...fileList].filter(f=>/_BRP\.edf$/i.test(f.name)).sort((a,b)=>a.name<b.name?-1:1); // names start with the timestamp, so this is chronological
+  if(!all.length){$('status').textContent='No _BRP.edf files found there. Pick the DATALOG folder, or the BRP files inside a night folder.';return;}
+  const fkey=f=>f.name+'|'+f.size,files=all.filter(f=>!done[fkey(f)]),skipped=all.length-files.length;
+  if(!files.length){$('status').textContent='Found '+all.length+' BRP files, all already read. Nothing new to do.';return;}
+  setBusy(true);$('prog').style.width='0';
+  $('status').textContent='Found '+all.length+' BRP files'+(skipped?' ('+skipped+' already read)':'')+'. Starting…';
+  const opt={hrLo:+$('opt-lo').value||42,hrHi:+$('opt-hi').value||82},slowRR=+$('opt-slow').value||12.5;
+  const workers=makeWorkers(Math.max(1,Math.min(6,(navigator.hardwareConcurrency||2)-1)));
+  let run=[],runEnd=0,bad=0,added=0,completed=0,flushAt=0,next=0,lastDraw=Date.now();const t0=Date.now(),results=new Map();
+  const close=()=>{if(run.length){if(finish(run,slowRR))added++;run=[];}};
+  const flush=()=>{ // results can arrive out of order; handle them strictly in file order so grouping stays chronological
+    while(results.has(flushAt)){const r=results.get(flushAt);results.delete(flushAt);done[fkey(files[flushAt])]=1;flushAt++;
+      if(!r)continue;if(run.length&&r.t0-runEnd>GAP_MS)close();if(r.res)run.push({start:new Date(r.t0),res:r.res});runEnd=Math.max(runEnd,r.t1);}
+  };
+  const tick=()=>{completed++;const el=(Date.now()-t0)/1000,left=el/completed*(files.length-completed);
+    $('prog').style.width=(100*completed/files.length)+'%';
+    $('status').textContent='Read '+completed+' of '+files.length+' files · '+real().length+' nights so far · about '+fmtDur(left)+' left';
+    if(Date.now()-lastDraw>2500){lastDraw=Date.now();render();}};
+  const one=async(w)=>{ // each lane pulls the next unread file until none are left
+    while(next<files.length){const id=next++;let out=null;
+      try{const buf=await files[id].arrayBuffer();
+        if(w)out=await new Promise((ok,no)=>{w.onmessage=e=>e.data.err?no(e.data.err):ok(e.data.out);w.onerror=e=>no(e.message);w.postMessage({id,buf,opt},[buf]);});
+        else{out=processBuffer(buf,opt);await new Promise(r=>setTimeout(r,0));}
+      }catch(e){bad++;console.warn(files[id].name,e);}
+      results.set(id,out);flush();tick();}
+  };
+  await Promise.all(workers.length?workers.map(w=>one(w)):[one(null)]);
+  flush();close();workers.forEach(w=>w.terminate());save();setBusy(false);$('prog').style.width='100%';const n=real().length;
+  $('status').textContent='Done in '+fmtDur((Date.now()-t0)/1000)+'. '+n+' night'+(n===1?'':'s')+' loaded'+(added?' ('+added+' new or updated)':'')+(bad?'; '+bad+' file'+(bad===1?'':'s')+' could not be read':'')+'.';render();
+}
+function finish(sessions,slowRR){
+  const m=nightMetrics(sessions,{slowRR});if(!m||m.hours<MIN_HOURS)return false;
+  const k=dateKey(m.start);if(nights[k]&&nights[k].hours>m.hours)return false;
+  const tr=[];for(let i=0;i<m.trace.length;i+=10){const s=m.trace.slice(i,i+10);tr.push([+s[0][0].toFixed(2),+(s.reduce((a,r)=>a+r[1],0)/s.length).toFixed(1)]);}
+  const o={key:k,startMs:m.start.getTime(),trace:tr};for(const q in m)if(q!=='trace'&&q!=='start')o[q]=+(+m[q]).toFixed(2);nights[k]=o;return true;
+}
+const waiting=()=>{if(!busy)$('status').textContent='Waiting for the browser to list what you picked. A big folder can take a few seconds…';};
+for(const [btn,inp] of [['btn-folder','pick-folder'],['btn-files','pick-files']]){
+  $(btn).addEventListener('click',()=>{waiting();$(inp).value='';$(inp).click();});
+  $(inp).addEventListener('change',e=>ingest(e.target.files));
+  $(inp).addEventListener('cancel',()=>{if(!busy)$('status').textContent='';});
+}
+let armed=false;$('btn-clear').addEventListener('click',()=>{if(!armed){armed=true;$('btn-clear').textContent='Click again to forget nights and ratings';setTimeout(()=>{armed=false;$('btn-clear').textContent='Forget all nights';},4000);return;}nights={};ratings={};done={};save();armed=false;$('btn-clear').textContent='Forget all nights';$('status').textContent='Cleared.';$('prog').style.width='0';render();});
+$('btn-copy').addEventListener('click',async()=>{const L=list(),cols=['key','startMs','hours','conf',...METRICS.map(m=>m.k)];
+  const csv=['night,mask_on,hours,ripple_strength,'+METRICS.map(m=>m.k).join(',')+',felt',...L.map(n=>[fmtDate(n.key),new Date(n.startMs).toLocaleString('sv'),n.hours,n.conf,...METRICS.map(m=>n[m.k]==null?'':(+n[m.k]).toFixed(m.d)),ratings[n.key]||''].join(','))].join('\n');
+  try{await navigator.clipboard.writeText(csv);$('btn-copy').textContent='Copied';setTimeout(()=>$('btn-copy').textContent='Copy as CSV',1500);}catch(e){const t=$('csv');t.value=csv;t.style.display='block';t.select();}});
+load();render();
+
+</script>
+</body>
+</html>
