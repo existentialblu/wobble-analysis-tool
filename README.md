@@ -34,6 +34,7 @@ links to three hub pages, which link to everything else:
 - **Wub Event Reader** at `/wub-event-reader/`.
 - **Monke / Wake** at `/monke-wake/`: the existing embedded workbench.
 - **[Headroom](https://wobble-analysis-tool.xyz/headroom/)** at `/headroom/`: ResMed ASV only: each night's pressure support against slew as a slice on a time track, with rails, summary shapes, eras, a difference-from-baseline view, and PNG/CSV export. Source and caveats: [existentialblu/headroom](https://github.com/existentialblu/headroom).
+- **[Undertow](https://wobble-analysis-tool.xyz/undertow/)** at `/undertow/`: a sleeping heart-rate trace recovered from the cardiogenic ripple in BRP flow, compared across nights. It is not a breathing metric and has been checked against a wrist tracker for one person. Source and caveats: [existentialblu/undertow](https://github.com/existentialblu/undertow).
 - **Legacy WAT v0.22** at `/v0.22/`.
 
 **[Models](https://wobble-analysis-tool.xyz/models/)** at `/models/`: teaching toys, no data needed.
