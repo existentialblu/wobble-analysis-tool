@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightbloom</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+/* Layout idea: one column on a night sky. Viewer (one big glyph, flipbook controls) first, then how to read it, then the wall of months. Single dark theme by choice. */
+:root{--bg:#10121f;--panel:#181b2e;--ink:#e7e8f3;--muted:#989bb8;--line:#2c3050;--accent:#8fb4ff;--track:#262a47;
+  --display:"Fraunces",Georgia,serif;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+main{max-width:1120px;margin:0 auto;padding:24px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}h2{font-size:19px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+.muted{color:var(--muted)}.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header p{margin:6px 0 0;max-width:68ch}h1{font-size:34px;letter-spacing:-.01em}
+</style>
+<header>
+  <h1>Nightbloom</h1>
+  <p class="muted">One flower per night, grown from the flow and pressure data on your SD card. The same night always makes the same flower, and similar nights make similar ones, so your eye can do the comparing.</p>
+</header>
+
+<style>
+.load{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.load input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.bar{height:6px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+details{margin-top:12px}summary{cursor:pointer;color:var(--muted)}
+.opts{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}.opts label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}.opts input{width:110px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+</style>
+<section aria-labelledby="h-load">
+  <h2 id="h-load">Load your nights</h2>
+  <p class="muted" style="margin:6px 0 12px;max-width:72ch">Pick the DATALOG folder from your SD card, or any set of <span class="num">_BRP.edf</span> files. Everything is processed in this browser tab and nothing is uploaded. Files already read are skipped next time.</p>
+  <div class="load">
+    <label><input type="file" id="pick-folder" webkitdirectory multiple><button type="button" class="primary" id="btn-folder">Choose DATALOG folder</button></label>
+    <label><input type="file" id="pick-files" accept=".edf" multiple><button type="button" id="btn-files">Choose BRP files</button></label>
+    <button type="button" id="btn-clear">Forget all nights</button>
+    <span id="status" class="muted" role="status"></span>
+  </div>
+  <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+  <details><summary>Settings</summary>
+    <div class="opts">
+      <label for="opt-slow">Paced-breathing cutoff (breaths/min)<input id="opt-slow" type="number" step="0.5" value="12.5"></label>
+      <label for="opt-lo">Lowest heart rate to consider<input id="opt-lo" type="number" value="42"></label>
+      <label for="opt-hi">Highest heart rate to consider<input id="opt-hi" type="number" value="82"></label>
+    </div>
+    <p class="muted" style="font-size:13px;max-width:68ch">Same meanings as in Undertow. Stretches breathing slower than the cutoff are treated as awake paced breathing: they show as beads on the clock and stay out of the bloom. Changes apply to nights loaded afterwards.</p>
+  </details>
+</section>
+
+<style>
+.stage{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;margin:14px 0 6px}
+.stage figure{margin:0;flex:1 1 300px;max-width:520px;min-width:0}
+.stage svg{display:block;width:100%;height:auto}
+.stage figcaption{text-align:center;font-size:13px;color:var(--muted);margin-top:2px}
+.sim{display:inline-block;border:1px dashed var(--muted);border-radius:999px;padding:1px 9px;font-size:12px;color:var(--muted)}
+.fly{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.fly input[type=range]{flex:1 1 240px;min-width:0;accent-color:var(--accent)}
+.fly select{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px}.tile b{display:block;font:500 19px var(--mono);font-variant-numeric:tabular-nums}.tile span{font-size:12px;color:var(--muted)}
+svg .trk{fill:none;stroke:var(--track)}svg .ink{stroke:var(--ink)}svg text{fill:var(--muted);font:500 7px var(--mono)}
+</style>
+<section aria-labelledby="h-view">
+  <div class="row"><h2 id="h-view">Night</h2><span id="view-note" class="muted" style="font-size:13px"></span></div>
+  <div class="stage" id="stage"></div>
+  <div class="fly">
+    <button type="button" id="btn-prev" aria-label="Previous night">◀</button>
+    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Night to show">
+    <button type="button" id="btn-next" aria-label="Next night">▶</button>
+    <button type="button" id="btn-play">Play</button>
+    <label class="muted" for="speed">Speed <select id="speed"><option value="2">2 nights/s</option><option value="6" selected>6 nights/s</option><option value="14">14 nights/s</option></select></label>
+    <button type="button" id="btn-pin">Pin for comparison</button>
+  </div>
+  <div class="tiles" id="tiles"></div>
+</section>
+
+<style>
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:12px}
+.read h3{font:600 14px var(--body);margin-bottom:4px}.read p{margin:0;font-size:14px;color:var(--muted)}
+.ramp{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:6px}.ramp svg{flex:1;height:10px;border-radius:3px;min-width:0}
+</style>
+<section aria-labelledby="h-read">
+  <h2 id="h-read">How to read a flower</h2>
+  <div class="read">
+    <div><h3>Bloom, in the middle</h3><p>One ring per five minutes of sleep-like breathing. Its size is how far ventilation swung in rhythm: a swing only opens the ring as far as it repeats cleanly, so chop with no rhythm stays small and faint however big it was. A night without periodic breathing collapses to a seed.</p></div>
+    <div><h3>Cool colours are the swing's period</h3><p>Measured fresh for every five minutes, never assumed. Colour drains to grey when there was no rhythm to measure.</p><div class="ramp"><span class="num">20 s</span><svg id="ramp-per" preserveAspectRatio="none" viewBox="0 0 40 1"></svg><span class="num">100 s</span></div></div>
+    <div><h3>Warm ring is your heart</h3><p>Heart rate read from the cardiogenic ripple in the flow. Colour is the rate, thickness is how much it wandered inside those few minutes, and it fades where the ripple was too faint to trust.</p><div class="ramp"><span class="num">40</span><svg id="ramp-hr" preserveAspectRatio="none" viewBox="0 0 40 1"></svg><span class="num">85 bpm</span></div></div>
+    <div><h3>Pale ring is the machine</h3><p>Thickness is how much the pressure swing per breath moved around. Hairline on fixed pressure, fat when an ASV is chasing something.</p></div>
+    <div><h3>Lime ring is flow limitation</h3><p>How flat-topped the inhales were. Hairline when breaths are rounded, fat and bright when they are squared off. Each breath is measured against its own peak, and only ordinary-sized breaths get a vote, so a swing in breath size can't pose as limitation.</p></div>
+    <div><h3>Corona, outside</h3><p>The whole swing, rhythmic or not, placed on the clock so you can see when it happened. Spike length is depth, colour is period. Hollow beads are paced breathing; dots on the rim are sighs.</p></div>
+    <div><h3>The dial is a real clock</h3><p>Twelve at the top, like a wall clock, so a late bedtime rotates the whole flower. Every scale is fixed, so two flowers can always be compared directly.</p></div>
+  </div>
+</section>
+
+<style>
+.month{margin-top:16px}.month h3{font:500 13px var(--mono);color:var(--muted);margin-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px}
+.th{padding:3px;border-radius:9px;background:transparent;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;gap:0;min-width:0}
+.th .g{display:block;width:100%;aspect-ratio:1}.th svg{display:block;width:100%;height:100%}
+.th small{font:11px var(--mono);color:var(--muted)}
+.th.sel{border-color:var(--accent);background:var(--bg)}.th.pin{border-color:var(--muted);border-style:dashed}
+</style>
+<section aria-labelledby="h-wall">
+  <div class="row"><h2 id="h-wall">All nights</h2><span id="wall-note" class="muted" style="font-size:13px"></span></div>
+  <div id="wall"></div>
+</section>
+
+<section aria-labelledby="h-how">
+  <h2 id="h-how">How it works, and what it can't do</h2>
+  <p style="max-width:70ch">Breaths are cut out of the flow signal and turned into a ventilation trace. Every five minutes, a spectrum of roughly the last eight and a half minutes of that trace finds the strongest swing between 20 and 100 seconds: its period sets the colour, its size sets the corona spike, and how much of the trace's energy sits in that one peak (crispness) sets how bright things are drawn. A bloom ring's size is swing depth scaled by crispness, reaching full size at 60% crispness. Heart rate uses the same tracker as Undertow. The machine ring is the spread of per-breath pressure swing. Flow limitation is inspiratory fullness: the volume of each inhale divided by its peak flow times its length, which climbs as the top flattens. Through this tool's filtering a simulated rounded breath reads 58 to 60% and one clipped at 60% of its peak reads about 70%; adding a 40 to 60% swing in breath size moved those by 2 or 3 points. Each five-minute value is the median over breaths within 75% to 135% of the local typical size.</p>
+  <p style="max-width:70ch" class="muted">Fullness only sees flat tops, so scooped or double-peaked limitation slips past it, and pressure support reshapes inhales by itself, so compare APAP nights with APAP nights and ASV nights with ASV nights. The heart ring is a minutes-scale trend, so it hints at autonomic state without being heart-rate variability. The dial has twelve hours, so a session longer than that would draw over itself. On a simulated breather the period, heart rate and pressure movement came back right, but swing depth read about a third low (a built-in 40% swing showed as 27%), so treat depth as a consistent index for comparing nights, not a calibrated percentage. The cutoffs behind the "swinging in rhythm" tile are first guesses that have only met that simulated breather. Nights shorter than three hours are skipped. None of this is a medical measurement.</p>
+</section>
+
+</main>
+<script id="core-src">
+// ---- shared core (page and workers). The filter, EDF, breath and heart-rate code is Undertow's, unchanged. ----
+const SOS_BP39=[[0.15139232705823127,0.0,-0.15139232705823127,1.0,-0.08884304298544572,0.03142626604335113],[1.0,2.0,1.0,1.0,0.9449500968923551,0.5595577523301303],[1.0,-2.0,1.0,1.0,-1.1244384314300515,0.5972769008526478]];
+const SOS_LP2=[[0.04613180209331293,0.09226360418662587,0.04613180209331293,1.0,-1.3072850288493236,0.4918122372225753]];
+const SOS_LP4=[[0.1453238838770424,0.2906477677540848,0.1453238838770424,1.0,-0.6710290907740961,0.2523246262822658]];
+function sosPass(x,sos){for(const s of sos){const b0=s[0],b1=s[1],b2=s[2],a1=s[4],a2=s[5];let z1=0,z2=0;
+  for(let i=0;i<x.length;i++){const v=x[i],y=b0*v+z1;z1=b1*v-a1*y+z2;z2=b2*v-a2*y;x[i]=y;}}}
+function filtfilt(x,sos){const y=Float64Array.from(x);sosPass(y,sos);y.reverse();sosPass(y,sos);y.reverse();return y;}
+function parseEDF(buf){
+  const u8=new Uint8Array(buf),td=new TextDecoder('latin1');const s=(a,b)=>td.decode(u8.subarray(a,b)).trim();
+  if(u8.length<256) throw new Error('not an EDF file');
+  const hb=parseInt(s(184,192)),ns=parseInt(s(252,256)),dur=parseFloat(s(244,252));
+  const d=s(168,176).split('.').map(Number),t=s(176,184).split('.').map(Number);
+  const start=new Date(2000+d[2],d[1]-1,d[0],t[0],t[1],t[2]);
+  let p=256;const fld=w=>{const o=[];for(let i=0;i<ns;i++)o.push(s(p+i*w,p+(i+1)*w));p+=ns*w;return o;};
+  const labels=fld(16);fld(80);fld(8);const pmin=fld(8).map(Number),pmax=fld(8).map(Number),dmin=fld(8).map(Number),dmax=fld(8).map(Number);fld(80);const nsamp=fld(8).map(Number);
+  const recSamples=nsamp.reduce((a,b)=>a+b,0),nrec=Math.floor((u8.length-hb)/(recSamples*2));
+  const dv=new DataView(buf,hb);
+  function signal(idx){const n=nsamp[idx],out=new Float64Array(n*nrec);let off=0;for(let i=0;i<idx;i++)off+=nsamp[i];
+    const sc=(pmax[idx]-pmin[idx])/(dmax[idx]-dmin[idx]);
+    for(let r=0;r<nrec;r++){const base=(r*recSamples+off)*2;for(let j=0;j<n;j++)out[r*n+j]=(dv.getInt16(base+j*2,true)-dmin[idx])*sc+pmin[idx];}
+    return out;}
+  return {start,labels,nsamp,dur,nrec,signal};
+}
+function medianWindow(x,half){ // exact sliding median with a sorted window; no per-step sort
+  const n=x.length,out=new Float64Array(n),w=new Float64Array(2*half+2);let len=0;
+  const find=v=>{let lo=0,hi=len;while(lo<hi){const m=(lo+hi)>>1;if(w[m]<v)lo=m+1;else hi=m;}return lo;};
+  const add=v=>{const p=find(v);w.copyWithin(p+1,p,len);w[p]=v;len++;};
+  const del=v=>{const p=find(v);w.copyWithin(p,p+1,len);len--;};
+  for(let j=0;j<=Math.min(n-1,half);j++)add(x[j]);
+  for(let i=0;i<n;i++){
+    if(i>0){if(i+half<n)add(x[i+half]);if(i-half-1>=0)del(x[i-half-1]);}
+    out[i]=w[len>>1];
+  }
+  return out;
+}
+function segmentBreaths(flowLmin,fs){
+  const f=filtfilt(flowLmin,SOS_LP2),n=f.length;
+  const m=Math.floor(n/fs),dec=new Float64Array(m);for(let i=0;i<m;i++)dec[i]=f[i*fs];
+  const base=medianWindow(dec,30);
+  const fc=new Float64Array(n);for(let i=0;i<n;i++){const q=i/fs,k=Math.min(m-1,Math.floor(q)),k2=Math.min(m-1,k+1);fc[i]=f[i]-(base[k]+(base[k2]-base[k])*(q-k));}
+  const th=1.5;let state=0;const ins=[],exs=[];
+  const back=(i,sg)=>{while(i>0&&fc[i]*sg>0)i--;return i;};
+  for(let i=0;i<n;i++){const v=fc[i];if(state<=0&&v>th){state=1;ins.push(back(i,1));}else if(state>=0&&v<-th){if(state===1)exs.push(back(i,-1));state=-1;}}
+  const br=[];const N=Math.min(ins.length-1,exs.length);
+  for(let j=0;j<N;j++){const s=ins[j],e=exs[j],nx=ins[j+1];if(!(s<e&&e<nx))continue;let vt=0,pk=0,pke=0;for(let i=s;i<e;i++){vt+=fc[i];if(fc[i]>pk)pk=fc[i];}for(let i=e;i<nx;i++)if(-fc[i]>pke)pke=-fc[i];
+    br.push({t:s/fs,ti:(e-s)/fs,te:(nx-e)/fs,vt:vt/fs/60*1000,pk,pke});}
+  return br;
+}
+function fftRadix2(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+  for(let len=2;len<=n;len<<=1){const ang=-2*Math.PI/len,wr=Math.cos(ang),wi=Math.sin(ang);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const a=i+k,b=a+len/2,xr=re[b]*cr-im[b]*ci,xi=re[b]*ci+im[b]*cr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;}}}}
+function interp(xq,xs,ys){let lo=0,hi=xs.length-1;if(xq<=xs[0])return ys[0];if(xq>=xs[hi])return ys[hi];
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(xs[mid]<=xq)lo=mid;else hi=mid;}
+  return ys[lo]+(ys[hi]-ys[lo])*(xq-xs[lo])/(xs[hi]-xs[lo]);}
+function analyseSession(flowLs,fs,opt){
+  opt=Object.assign({hrLo:42,hrHi:82,pen:1.2},opt||{});
+  if(Math.round(fs)!==25) throw new Error('expected 25 Hz flow, got '+fs);
+  const n=flowLs.length,flow=new Float64Array(n);for(let i=0;i<n;i++)flow[i]=flowLs[i]*60;
+  const br=segmentBreaths(flow,fs);if(br.length<200)return null;
+  const y=filtfilt(flow,SOS_BP39);const mask=new Uint8Array(n).fill(1);
+  for(const b of br){const a0=Math.max(0,Math.floor((b.t-0.3)*fs)),e0=Math.min(n,Math.floor((b.t+b.ti+0.45)*fs));mask.fill(0,a0,e0);}
+  const env=new Float64Array(n);const vals=[];for(let i=0;i<n;i++){if(mask[i]){env[i]=y[i]*y[i];if(i%7===0)vals.push(env[i]);}}
+  vals.sort((a,b)=>a-b);const cap=vals[Math.floor(vals.length*0.99)]||1;for(let i=0;i<n;i++)if(env[i]>cap)env[i]=cap;
+  const envs=filtfilt(env,SOS_LP4);const m=Math.floor(n/5),e5=new Float64Array(m);for(let i=0;i<m;i++)e5[i]=envs[i*5];
+  const seg=900,hop=150,nfft=4096,fs5=5;const win=new Float64Array(seg);for(let i=0;i<seg;i++)win[i]=0.5-0.5*Math.cos(2*Math.PI*i/seg);
+  const kLo=Math.floor(30/60*nfft/fs5),kHi=Math.ceil(170/60*nfft/fs5),nb=kHi-kLo+1;const bpm=new Float64Array(nb);for(let k=0;k<nb;k++)bpm[k]=(k+kLo)*fs5/nfft*60;
+  const bt=br.map(b=>b.t),rrRaw=Float64Array.from(br,b=>60/(b.ti+b.te)),rrMed=medianWindow(rrRaw,20);
+  const cand=[];for(let c=opt.hrLo;c<opt.hrHi;c+=0.25)cand.push(c);const nc=cand.length;
+  const nf=Math.max(0,Math.floor((m-seg)/hop)+1);if(nf<4)return null;
+  const score=new Array(nf),times=new Float64Array(nf),rrF=new Float64Array(nf);
+  const re=new Float64Array(nfft),im=new Float64Array(nfft),L=new Float64Array(nb),tmp=new Float64Array(nb);
+  const at=q=>{const x=(q/60*nfft/fs5)-kLo;if(x<0||x>=nb-1)return 0;const k=Math.floor(x);return L[k]+(L[k+1]-L[k])*(x-k);};
+  for(let f=0;f<nf;f++){re.fill(0);im.fill(0);let mu=0;for(let i=0;i<seg;i++)mu+=e5[f*hop+i];mu/=seg;for(let i=0;i<seg;i++)re[i]=(e5[f*hop+i]-mu)*win[i];
+    fftRadix2(re,im);for(let k=0;k<nb;k++){const a=re[k+kLo],b=im[k+kLo];L[k]=Math.log(a*a+b*b+1e-12);}
+    let cnt=0;for(let k=0;k<nb&&bpm[k]<=150;k++)tmp[cnt++]=L[k];const srt=tmp.subarray(0,cnt).slice().sort();const med=srt[cnt>>1];
+    for(let k=0;k<nb;k++)L[k]=Math.max(0,L[k]-med);
+    times[f]=(f*hop+seg/2)/fs5;const rr=interp(times[f],bt,rrMed);rrF[f]=rr;
+    const sc=new Float32Array(nc);for(let c=0;c<nc;c++){const q=cand[c],lo=q-rr>25?at(q-rr):0,hi=at(q+rr);sc[c]=at(q)+0.7*Math.min(lo,hi)+0.3*(lo+hi)/2+0.4*at(2*q);}
+    score[f]=sc;}
+  // Viterbi with an L1 jump penalty; two sweeps per frame give the best predecessor in O(candidates), not O(candidates^2).
+  let dp=Float32Array.from(score[0]);const bp=new Array(nf);const step=Math.fround(0.25*opt.pen);
+  const up=new Float32Array(nc),upI=new Uint16Array(nc);
+  for(let f=1;f<nf;f++){const nd=new Float32Array(nc),b=new Uint16Array(nc);
+    up[0]=dp[0];upI[0]=0;for(let c=1;c<nc;c++){const v=Math.fround(up[c-1]-step);if(dp[c]>v){up[c]=dp[c];upI[c]=c;}else{up[c]=v;upI[c]=upI[c-1];}}
+    let dv=dp[nc-1],di=nc-1;
+    for(let c=nc-1;c>=0;c--){if(c<nc-1){const v=Math.fround(dv-step);if(dp[c]>=v){dv=dp[c];di=c;}else dv=v;}
+      if(up[c]>=dv){nd[c]=up[c]+score[f][c];b[c]=upI[c];}else{nd[c]=dv+score[f][c];b[c]=di;}}
+    dp=nd;bp[f]=b;}
+  let bi=0;for(let c=1;c<nc;c++)if(dp[c]>dp[bi])bi=c;const path=new Uint16Array(nf);path[nf-1]=bi;for(let f=nf-1;f>0;f--)path[f-1]=bp[f][path[f]];
+  const frames=[];for(let f=0;f<nf;f++)frames.push({t:times[f],hr:cand[path[f]],rr:rrF[f],conf:score[f][path[f]]});
+  return {frames,breaths:br,dur:n/fs};
+}
+
+// ---- Nightbloom: five-minute windows over one session ----
+// Each window: [minute, period s, depth %, crispness %, hr*2, hr wander*10, ripple strength*10, pressure swing*10 (-1 if no pressure), pressure movement*10, sighs, paced, inspiratory fullness %]
+// Cost: everything is a single forward sweep over breaths, seconds and heart frames, plus one 2048-point FFT and one sort of
+// at most a few hundred breaths per window. Linear in the length of the night; nothing nested over the whole night.
+const WIN=512,HOP=300,NF=2048;
+function sessionWindows(res,press,fs,slowRR){
+  const br=res.breaths,nb=br.length,n1=Math.floor(res.dur);if(n1<WIN||nb<20)return [];
+  const tt=new Float64Array(nb),mvb=new Float64Array(nb),ful=new Float64Array(nb),vts=new Float64Array(nb),ps=press?new Float64Array(nb):null;
+  for(let j=0;j<nb;j++){const b=br[j];tt[j]=b.ti+b.te;vts[j]=b.vt;mvb[j]=b.vt/1000/tt[j]*60;
+    // fullness: how much of the box (peak flow x inspiratory time) the breath fills. Half-sine 0.64, flat-topped toward 1. Scaled by the breath's own peak, so its size cancels out.
+    ful[j]=b.pk>0&&b.ti>0?Math.min(1.2,b.vt/1000*60/(b.pk*b.ti)):0;
+    if(ps){const a=Math.max(0,Math.floor(b.t*fs)),e=Math.min(press.length,Math.floor((b.t+tt[j])*fs));let lo=Infinity,hi=-Infinity;for(let i=a;i<e;i++){const v=press[i];if(v<lo)lo=v;if(v>hi)hi=v;}ps[j]=hi>lo?hi-lo:0;}}
+  const vtMed=medianWindow(vts,20);
+  // ventilation at 1 Hz: hold each breath's value, then a 5 s boxcar by prefix sums
+  const raw=new Float64Array(n1);for(let i=0,j=0;i<n1;i++){while(j+1<nb&&br[j+1].t<=i)j++;raw[i]=(i>=br[0].t&&i-br[j].t<tt[j]+10)?mvb[j]:0;}
+  const pre=new Float64Array(n1+1);for(let i=0;i<n1;i++)pre[i+1]=pre[i]+raw[i];
+  const mv=new Float64Array(n1);for(let i=0;i<n1;i++){const a=Math.max(0,i-2),e=Math.min(n1,i+3);mv[i]=(pre[e]-pre[a])/(e-a);}
+  const hann=new Float64Array(WIN);for(let i=0;i<WIN;i++)hann[i]=0.5-0.5*Math.cos(2*Math.PI*i/WIN);
+  const re=new Float64Array(NF),im=new Float64Array(NF),pw=new Float64Array(NF/2);
+  const kB0=Math.ceil(NF/100),kB1=Math.floor(NF/20),kT0=5,kT1=Math.floor(NF/8);
+  const fr=res.frames,out=[];let bj=0,fj=0;const tmpT=[],tmpP=[],tmpF=[];
+  for(let a=0;a+WIN<=n1;a+=HOP){
+    while(bj<nb&&br[bj].t<a)bj++;while(fj<fr.length&&fr[fj].t<a)fj++;
+    tmpT.length=0;tmpP.length=0;tmpF.length=0;let sighs=0;
+    for(let j=bj;j<nb&&br[j].t<a+WIN;j++){tmpT.push(tt[j]);if(ps)tmpP.push(ps[j]);
+      // only breaths near the local typical size vote on shape, so the troughs and crests of a swing (and sighs) stay out of it
+      const rel=vts[j]/vtMed[j];if(ful[j]>0&&rel>=0.75&&rel<=1.35)tmpF.push(ful[j]);if(br[j].t<a+HOP&&vts[j]>2*vtMed[j]&&vts[j]>150)sighs++;}
+    if(tmpT.length<20)continue;
+    tmpT.sort((x,y)=>x-y);const rr=60/tmpT[tmpT.length>>1];
+    let m=0;for(let i=0;i<WIN;i++)m+=mv[a+i];m/=WIN;if(m<1.5)continue;
+    re.fill(0);im.fill(0);let v=0;for(let i=0;i<WIN;i++){const x=(mv[a+i]-m)/m;v+=x*x;re[i]=x*hann[i];}v/=WIN;
+    fftRadix2(re,im);let all=0,band=0,tot=0,kp=kB0;
+    for(let k=1;k<NF/2;k++){const p=re[k]*re[k]+im[k]*im[k];pw[k]=p;all+=p;if(k>=kT0&&k<=kT1)tot+=p;if(k>=kB0&&k<=kB1){band+=p;if(p>pw[kp]||k===kB0)kp=k;}}
+    let near=0;for(let k=Math.max(1,kp-8);k<=kp+8;k++)near+=pw[k];
+    const y0=pw[kp-1],y1=pw[kp],y2=pw[kp+1],den=y0-2*y1+y2,kf=kp+(den?0.5*(y0-y2)/den:0);
+    const period=NF/kf,crisp=tot?Math.min(1,near/tot):0,depth=all?Math.sqrt(2*v*band/all):0;
+    let hs=0,hq=0,hc=0,hn=0;for(let f=fj;f<fr.length&&fr[f].t<a+WIN;f++){hs+=fr[f].hr;hq+=fr[f].hr*fr[f].hr;hc+=fr[f].conf;hn++;}
+    const hr=hn?hs/hn:0,hsd=hn>1?Math.sqrt(Math.max(0,hq/hn-hr*hr)):0;
+    let pMed=-1,pMove=0;if(ps&&tmpP.length){tmpP.sort((x,y)=>x-y);const q=f=>tmpP[Math.min(tmpP.length-1,Math.floor(f*tmpP.length))];pMed=q(0.5);pMove=q(0.9)-q(0.1);}
+    let fl=0;if(tmpF.length>=8){tmpF.sort((x,y)=>x-y);fl=tmpF[tmpF.length>>1];}
+    out.push([Math.round(a/60),Math.round(period),Math.min(200,Math.round(depth*100)),Math.round(crisp*100),Math.round(hr*2),Math.round(hsd*10),hn?Math.round(hc/hn*10):0,pMed<0?-1:Math.round(pMed*10),Math.round(pMove*10),sighs,rr<slowRR?1:0,Math.round(fl*100)]);
+  }
+  return out;
+}
+function processBuffer(buf,opt){
+  const edf=parseEDF(buf),i=edf.labels.findIndex(l=>/^Flow/i.test(l));if(i<0||edf.nrec<1)return null;
+  const t0=edf.start.getTime(),fs=edf.nsamp[i]/edf.dur;let wins=[];
+  if(edf.nrec>=20){const res=analyseSession(edf.signal(i),fs,opt);
+    if(res){const pi=edf.labels.findIndex((l,k)=>/^Press/i.test(l)&&edf.nsamp[k]===edf.nsamp[i]);wins=sessionWindows(res,pi>=0?edf.signal(pi):null,fs,opt.slowRR||12.5);}}
+  return {t0,t1:t0+edf.nrec*edf.dur*1000,wins};
+}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const STORE='nightbloom.v1',COLS=['t','p','d','c','h','v','q','m','s','g','f','l'];
+let nights={},done={},L=[],selected=null,pinned=null,busy=false,timer=null,thumbs={},saveOK=true,stale=false;
+function load(){try{const s=JSON.parse(localStorage.getItem(STORE)||'{}');nights=s.nights||{};done=s.done||{};}catch(e){nights={};done={};}
+  // nights saved before the flow-limitation ring existed still show; forgetting which files were read lets a re-pick fill the ring in
+  if(Object.values(nights).some(n=>!n.c.l)){done={};stale=true;}}
+function save(){try{localStorage.setItem(STORE,JSON.stringify({nights,done}));saveOK=true;}catch(e){saveOK=false;}}
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const median=a=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y);return s[s.length>>1];};
+const fmtKey=k=>k.slice(0,4)+'-'+k.slice(4,6)+'-'+k.slice(6,8);
+const label=n=>n.label||fmtKey(n.key);
+
+// ---------- colour: cool for the breath's period, warm for the heart ----------
+function perCol(p,crisp){if(!p)return 'hsl(232 8% 62%)';const t=clamp(Math.log(p/20)/Math.log(5),0,1);return `hsl(${Math.round(150+140*t)} ${Math.round(12+78*clamp(crisp*1.5,0,1))}% 66%)`;}
+function hrCol(h){const t=clamp((h-40)/45,0,1);return `hsl(${Math.round((50-60*t+360)%360)} 86% ${Math.round(72-17*t)}%)`;}
+
+// ---------- the glyph. One pass over the night's windows; a few short SVG elements per window. ----------
+const R_BLOOM=32,R_FL=40,R_HEART=47,R_MACH=57,R_COR=66,R_SIGH=98;
+const flat=l=>clamp((l-60)/20,0,1); // fullness % -> 0..1; a simulated rounded breath reads 58-60, one clipped at 60% of its peak reads about 70
+const pol=(r,deg)=>{const a=(deg-90)*Math.PI/180;return (r*Math.cos(a)).toFixed(1)+' '+(r*Math.sin(a)).toFixed(1);};
+const arc=(r,d0,d1)=>'M'+pol(r,d0)+'A'+r+' '+r+' 0 0 1 '+pol(r,d1);
+const size=d=>Math.sqrt(clamp(d/80,0,1)); // depth % -> 0..1, square root so small swings still show
+function glyph(n,big){
+  const c=n.c,N=c.t.length,s0=new Date(n.startMs),h0=s0.getHours()+s0.getMinutes()/60;
+  const deg=t=>((h0+t/60)%12)*30,ext=big?118:104;
+  let bloom='',heart='',mach='',cor='',dots='',lim='';
+  for(let i=0;i<N;i++){
+    const d0=deg(c.t[i]),d1=d0+2.6,mid=d0+1.25,crisp=c.c[i]/100,col=perCol(c.p[i],crisp);
+    const clock=big?new Date(n.startMs+c.t[i]*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+    if(c.f[i]){cor+=`<circle cx="${pol(R_COR,mid).replace(' ','" cy="')}" r="1.1" fill="none" stroke="#d9c98a" stroke-width=".5"/>`;}
+    else{
+      const z=size(c.d[i]),zb=size(c.d[i]*clamp(crisp/0.6,0,1)); // bloom counts only the rhythmic share of the swing; the corona keeps the whole swing
+      bloom+=`<circle r="${(2+R_BLOOM*zb).toFixed(1)}" fill="none" stroke="${col}" stroke-width="${(0.6+3.4*(1-crisp)).toFixed(1)}" stroke-opacity="${(0.1+0.45*crisp).toFixed(2)}"/>`;
+      if(c.l&&c.l[i]){const f=flat(c.l[i]);lim+=`<path d="${arc(R_FL,d0,d1)}" fill="none" stroke="hsl(78 75% 62%)" stroke-width="${(0.4+4.6*f).toFixed(1)}" stroke-opacity="${(0.3+0.7*f).toFixed(2)}">${big?`<title>${clock} · inspiratory fullness ${c.l[i]}%</title>`:''}</path>`;}
+      cor+=`<path d="M${pol(R_COR,mid)}L${pol(R_COR+1+28*z,mid)}" stroke="${col}" stroke-width="1.9" stroke-opacity="${(0.4+0.6*crisp).toFixed(2)}">${big?`<title>${clock} · ventilation swinging ±${c.d[i]}%, period ${c.p[i]} s, crispness ${c.c[i]}%</title>`:''}</path>`;
+    }
+    if(c.h[i])heart+=`<path d="${arc(R_HEART,d0,d1)}" fill="none" stroke="${hrCol(c.h[i]/2)}" stroke-width="${(2+Math.min(7,c.v[i]/10*2)).toFixed(1)}" stroke-opacity="${clamp((c.q[i]/10-1)/2,0.25,1).toFixed(2)}">${big?`<title>${clock} · ${(c.h[i]/2).toFixed(1)} bpm, wandering ±${(c.v[i]/10).toFixed(1)}</title>`:''}</path>`;
+    if(c.m[i]>=0)mach+=`<path d="${arc(R_MACH,d0,d1)}" fill="none" stroke="#cfd3ea" stroke-width="${(0.6+Math.min(7.5,c.s[i]/10*1.6)).toFixed(1)}" stroke-opacity=".8">${big?`<title>${clock} · pressure swing ${(c.m[i]/10).toFixed(1)} cmH2O per breath, moving by ${(c.s[i]/10).toFixed(1)}</title>`:''}</path>`;
+    if(c.g[i])dots+=`<circle cx="${pol(R_SIGH,mid).replace(' ','" cy="')}" r="${Math.min(2.2,0.8+0.45*c.g[i]).toFixed(1)}" fill="#e7e8f3"/>`;
+  }
+  let dial='';
+  if(big){for(let h=0;h<12;h++){dial+=`<path d="M${pol(103,h*30)}L${pol(h%3?105:107,h*30)}" stroke="#989bb8" stroke-width=".6"/>`;}
+    for(const h of [12,3,6,9]){const [x,y]=pol(113,h*30).split(' ');dial+=`<text x="${x}" y="${+y+2.5}" text-anchor="middle">${h}</text>`;}
+    dial+=`<path d="M${pol(R_FL-4,deg(0))}L${pol(R_COR-3,deg(0))}" stroke="#e7e8f3" stroke-width=".7" stroke-dasharray="1.5 1.5"><title>Mask on</title></path>`;}
+  return `<svg viewBox="${-ext} ${-ext} ${2*ext} ${2*ext}" role="img" aria-label="Flower for ${label(n)}"><circle class="trk" r="${R_FL}" stroke-width=".4"/><circle class="trk" r="${R_HEART}" stroke-width=".4"/><circle class="trk" r="${R_MACH}" stroke-width=".4"/><circle class="trk" r="${R_COR}" stroke-width=".4"/>`
+    +`<g style="mix-blend-mode:screen">${bloom}</g>${lim}${heart}${mach}${cor}${dots}${dial}</svg>`;
+}
+
+// ---------- per-night numbers for the tiles, one pass ----------
+function summarise(n){const c=n.c;let per=[],sw=0,sl=0,hs=0,hn=0,hlo=999,hhi=0,sig=0,pm=[],fl=[];
+  for(let i=0;i<c.t.length;i++){if(c.f[i])continue;sl++;if(c.c[i]>=35&&c.d[i]>=12){sw++;per.push(c.p[i]);}
+    if(c.h[i]){const h=c.h[i]/2;hs+=h;hn++;if(h<hlo)hlo=h;if(h>hhi)hhi=h;}sig+=c.g[i];if(c.m[i]>=0)pm.push(c.s[i]/10);if(c.l&&c.l[i])fl.push(c.l[i]);}
+  n.sP=per.length?median(per):0;n.sSw=sl?sw/sl:0;n.sHr=hn?hs/hn:0;n.sLo=hn?hlo:0;n.sHi=hhi;n.sSig=sl?sig/(sl*HOP/3600):0;n.sPs=pm.length?median(pm):-1;n.sFl=fl.length?median(fl):0;}
+
+// ---------- simulated examples, shown only until real nights are loaded ----------
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function demo(kind,i){const r=rng(11+i*97),c={};for(const k of COLS)c[k]=[];const W=88;
+  for(let w=0;w<W;w++){const x=w/W,paced=w<3?1:0;let d,cr,p,h,v,m,s,l;
+    if(kind==='swing'){const storm=0.5+0.5*Math.sin(x*19+1);d=18+50*storm*(0.6+0.4*r());cr=30+50*storm;p=40+8*Math.sin(x*5)+3*r();h=57+5*storm+2*r();v=12+25*storm;m=18;s=2+2*r();l=63+4*r();}
+    else if(kind==='steady'){const busy=Math.max(0,Math.sin(x*14+2));d=4+6*r();cr=8+14*r();p=25+60*r();h=52-5*x+1.5*r();v=6+8*r();m=38+6*busy;s=6+34*busy*r();l=64+3*r()+(x>0.55&&x<0.72?14:0);}
+    else{d=20+22*r();cr=9+16*r();p=22+70*r();h=61+5*Math.sin(x*9)+3*r();v=20+22*r();m=20;s=3+5*r();l=74+8*r();}
+    c.t.push(w*5);c.p.push(Math.round(p));c.d.push(Math.round(d));c.c.push(Math.round(cr));c.h.push(Math.round(h*2));c.v.push(Math.round(v));c.q.push(38);c.m.push(m);c.s.push(Math.round(s));c.g.push(r()<(kind==='swing'?0.12:0.05)?1:0);c.f.push(paced);c.l.push(Math.round(l));}
+  const n={key:'demo'+i,demo:true,label:['Swinging all night','Steady, machine busy','Choppy, no rhythm'][i],startMs:new Date(2000,0,1,23,10+i*35).getTime(),hours:W*5/60,c};summarise(n);return n;}
+const DEMOS=[demo('swing',0),demo('steady',1),demo('chop',2)];
+
+// ---------- view ----------
+const byKey=k=>nights[k]||DEMOS.find(d=>d.key===k);
+function tiles(n){const t=[['Mask on',new Date(n.startMs).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})],['Hours',n.hours.toFixed(1)],
+  ['Swinging in rhythm',Math.round(n.sSw*100)+'%'],['Typical period',n.sP?n.sP+' s':'–'],['Mean heart rate',n.sHr?n.sHr.toFixed(1)+' bpm':'–'],
+  ['Heart rate span',n.sHr?n.sLo.toFixed(0)+'–'+n.sHi.toFixed(0):'–'],['Pressure movement',n.sPs<0?'–':n.sPs.toFixed(1)+' cm'],['Inspiratory fullness',n.sFl?n.sFl+'%':'–'],['Sighs',n.sSig.toFixed(1)+' /h']];
+  return t.map(x=>'<div class="tile"><b>'+x[1]+'</b><span>'+x[0]+'</span></div>').join('');}
+function drawViewer(){
+  const n=byKey(selected);if(!n)return;const p=pinned&&pinned!==selected?byKey(pinned):null;
+  const fig=x=>'<figure>'+glyph(x,true)+'<figcaption>'+(x.demo?'<span class="sim">Simulated example</span> ':'')+label(x)+'</figcaption></figure>';
+  $('stage').innerHTML=fig(n)+(p?fig(p):'');
+  $('h-view').textContent=n.demo?'Night':'Night of '+label(n);$('tiles').innerHTML=tiles(n);
+  const i=L.indexOf(n);$('scrub').value=i;$('view-note').textContent=n.demo?'These three are made up, to show the range. Load your own nights above.':(i+1)+' of '+L.length;
+  $('btn-pin').textContent=pinned===selected?'Unpin':'Pin for comparison';
+}
+function select(k){if(thumbs[selected])thumbs[selected].classList.remove('sel');selected=k;if(thumbs[k])thumbs[k].classList.add('sel');drawViewer();}
+let io=null;
+function drawWall(){
+  const groups=[];let cur=null;
+  for(const n of L){const g=n.demo?'Simulated examples':new Date(+n.key.slice(0,4),+n.key.slice(4,6)-1,1).toLocaleDateString([],{month:'long',year:'numeric'});
+    if(!cur||cur.g!==g){cur={g,h:[]};groups.push(cur);}
+    cur.h.push('<button type="button" class="th" data-k="'+n.key+'" title="'+label(n)+'"><span class="g"></span><small>'+(n.demo?'sim':n.key.slice(6,8))+'</small></button>');}
+  $('wall').innerHTML=groups.map(g=>'<div class="month"><h3>'+g.g+'</h3><div class="grid">'+g.h.join('')+'</div></div>').join('');
+  thumbs={};if(io)io.disconnect();
+  const fill=el=>{const n=byKey(el.dataset.k);if(n&&!el.firstChild.firstChild)el.firstChild.innerHTML=glyph(n,false);};
+  io=('IntersectionObserver' in window)?new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){fill(e.target);io.unobserve(e.target);}},{rootMargin:'500px'}):null;
+  for(const el of $('wall').querySelectorAll('.th')){thumbs[el.dataset.k]=el;if(io)io.observe(el);else fill(el);}
+  if(thumbs[selected])thumbs[selected].classList.add('sel');if(thumbs[pinned])thumbs[pinned].classList.add('pin');
+  const real=L.length&&!L[0].demo;$('wall-note').textContent=real?L.length+' night'+(L.length===1?'':'s')+(saveOK?'':' · too many to remember in this browser, so they last only for this visit'):'';
+}
+function render(){ // rebuilds the sorted list once; flipping through nights never re-sorts or redraws the wall
+  const real=Object.values(nights).sort((a,b)=>a.key<b.key?-1:1);L=real.length?real:DEMOS;
+  if(!selected||!byKey(selected)||L.indexOf(byKey(selected))<0)selected=L[real.length?L.length-1:0].key;
+  if(pinned&&L.indexOf(byKey(pinned))<0)pinned=null;
+  $('scrub').max=L.length-1;drawWall();drawViewer();
+}
+function step(d){const i=clamp(L.indexOf(byKey(selected))+d,0,L.length-1);select(L[i].key);return i;}
+function stop(){if(timer){clearInterval(timer);timer=null;$('btn-play').textContent='Play';}}
+$('btn-prev').addEventListener('click',()=>{stop();step(-1);});$('btn-next').addEventListener('click',()=>{stop();step(1);});
+$('scrub').addEventListener('input',e=>{stop();select(L[+e.target.value].key);});
+$('btn-play').addEventListener('click',()=>{if(timer){stop();return;}if(L.indexOf(byKey(selected))>=L.length-1)select(L[0].key);
+  $('btn-play').textContent='Pause';timer=setInterval(()=>{if(step(1)>=L.length-1)stop();},1000/(+$('speed').value));});
+$('speed').addEventListener('change',()=>{if(timer){stop();$('btn-play').click();}});
+$('btn-pin').addEventListener('click',()=>{if(thumbs[pinned])thumbs[pinned].classList.remove('pin');pinned=pinned===selected?null:selected;if(thumbs[pinned])thumbs[pinned].classList.add('pin');drawViewer();});
+$('wall').addEventListener('click',e=>{const b=e.target.closest('.th');if(b){stop();select(b.dataset.k);$('h-view').scrollIntoView({block:'start'});}});
+document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='ArrowLeft'){stop();step(-1);}else if(e.key==='ArrowRight'){stop();step(1);}});
+// legend ramps come from the same colour functions the flowers use
+$('ramp-per').innerHTML=Array.from({length:40},(_,i)=>`<rect x="${i}" width="1.1" height="1" fill="${perCol(20*Math.pow(5,i/39),1)}"/>`).join('');
+$('ramp-hr').innerHTML=Array.from({length:40},(_,i)=>`<rect x="${i}" width="1.1" height="1" fill="${hrCol(40+45*i/39)}"/>`).join('');
+
+// ---------- loading (same shape as Undertow: workers, results handled strictly in file order) ----------
+const GAP_MS=3600e3,MIN_HOURS=3;
+function dateKey(ms){const d=new Date(ms-12*3600e3);return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');}
+function makeWorkers(n){
+  try{const src=$('core-src').textContent+'\nonmessage=e=>{let out=null,err=null;try{out=processBuffer(e.data.buf,e.data.opt);}catch(x){err=String(x);}postMessage({id:e.data.id,out,err});};';
+    const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));const ws=[];for(let i=0;i<n;i++)ws.push(new Worker(url));return ws;}catch(e){return [];}
+}
+const fmtDur=s=>s<90?Math.round(s)+' s':Math.round(s/60)+' min';
+function setBusy(b){busy=b;for(const id of ['btn-folder','btn-files','btn-clear'])$(id).disabled=b;}
+function finish(run){
+  const hours=run.reduce((a,s)=>a+(s.t1-s.t0),0)/3600e3;if(hours<MIN_HOURS)return false;
+  const start=run[0].t0,k=dateKey(start);if(nights[k]&&nights[k].hours>hours)return false;
+  const c={};for(const q of COLS)c[q]=[];
+  for(const s of run){const off=(s.t0-start)/60000;for(const w of s.wins){c.t.push(Math.round(off+w[0]));for(let i=1;i<COLS.length;i++)c[COLS[i]].push(w[i]);}}
+  if(!c.t.length)return false;const n={key:k,startMs:start,hours:+hours.toFixed(2),c};summarise(n);nights[k]=n;return true;
+}
+async function ingest(fileList){
+  if(busy)return;
+  const all=[...fileList].filter(f=>/_BRP\.edf$/i.test(f.name)).sort((a,b)=>a.name<b.name?-1:1); // names start with the timestamp, so this is chronological
+  if(!all.length){$('status').textContent='No _BRP.edf files found there. Pick the DATALOG folder, or the BRP files inside a night folder.';return;}
+  const fkey=f=>f.name+'|'+f.size,files=all.filter(f=>!done[fkey(f)]),skipped=all.length-files.length;
+  if(!files.length){$('status').textContent='Found '+all.length+' BRP files, all already read. Nothing new to do.';return;}
+  stop();setBusy(true);$('prog').style.width='0';
+  $('status').textContent='Found '+all.length+' BRP files'+(skipped?' ('+skipped+' already read)':'')+'. Starting…';
+  const opt={hrLo:+$('opt-lo').value||42,hrHi:+$('opt-hi').value||82,slowRR:+$('opt-slow').value||12.5};
+  const workers=makeWorkers(Math.max(1,Math.min(6,(navigator.hardwareConcurrency||2)-1)));
+  let run=[],runEnd=0,bad=0,added=0,completed=0,flushAt=0,next=0,lastDraw=Date.now();const t0=Date.now(),results=new Map();
+  const close=()=>{if(run.length){if(finish(run))added++;run=[];}};
+  const flush=()=>{while(results.has(flushAt)){const r=results.get(flushAt);results.delete(flushAt);done[fkey(files[flushAt])]=1;flushAt++;
+      if(!r)continue;if(run.length&&r.t0-runEnd>GAP_MS)close();if(r.wins.length)run.push(r);runEnd=Math.max(runEnd,r.t1);}};
+  const tick=()=>{completed++;const el=(Date.now()-t0)/1000,left=el/completed*(files.length-completed);
+    $('prog').style.width=(100*completed/files.length)+'%';
+    $('status').textContent='Read '+completed+' of '+files.length+' files · '+Object.keys(nights).length+' nights so far · about '+fmtDur(left)+' left';
+    if(Date.now()-lastDraw>3000){lastDraw=Date.now();render();}};
+  const one=async(w)=>{while(next<files.length){const id=next++;let out=null;
+      try{const buf=await files[id].arrayBuffer();
+        if(w)out=await new Promise((ok,no)=>{w.onmessage=e=>e.data.err?no(e.data.err):ok(e.data.out);w.onerror=e=>no(e.message);w.postMessage({id,buf,opt},[buf]);});
+        else{out=processBuffer(buf,opt);await new Promise(r=>setTimeout(r,0));}
+      }catch(e){bad++;console.warn(files[id].name,e);}
+      results.set(id,out);flush();tick();}};
+  await Promise.all(workers.length?workers.map(w=>one(w)):[one(null)]);
+  flush();close();workers.forEach(w=>w.terminate());stale=false;save();setBusy(false);$('prog').style.width='100%';const n=Object.keys(nights).length;
+  $('status').textContent='Done in '+fmtDur((Date.now()-t0)/1000)+'. '+n+' night'+(n===1?'':'s')+' loaded'+(added?' ('+added+' new or updated)':'')+(bad?'; '+bad+' file'+(bad===1?'':'s')+' could not be read':'')+'.';render();
+}
+const waiting=()=>{if(!busy)$('status').textContent='Waiting for the browser to list what you picked. A big folder can take a few seconds…';};
+for(const [btn,inp] of [['btn-folder','pick-folder'],['btn-files','pick-files']]){
+  $(btn).addEventListener('click',()=>{waiting();$(inp).value='';$(inp).click();});
+  $(inp).addEventListener('change',e=>ingest(e.target.files));
+  $(inp).addEventListener('cancel',()=>{if(!busy)$('status').textContent='';});
+}
+let armed=false;$('btn-clear').addEventListener('click',()=>{if(!armed){armed=true;$('btn-clear').textContent='Click again to forget every night';setTimeout(()=>{armed=false;$('btn-clear').textContent='Forget all nights';},4000);return;}
+  nights={};done={};selected=null;pinned=null;save();armed=false;$('btn-clear').textContent='Forget all nights';$('status').textContent='Cleared.';$('prog').style.width='0';render();});
+load();render();if(stale)$('status').textContent='The nights below were read before the flow-limitation ring existed. Choose your DATALOG folder again to add it.';
+</script>
+</body>
+</html>
