@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Headroom</title>
+<meta name="claude:search" content="Headroom is a local-only browser tool that reads ResMed ASV pressure files and shows where pressure support sat and how fast it moved, one slice per night along a track through time. You load an SD card folder, step through nights, mark eras and export per-night numbers as CSV, including time at each rail and how pressure support arrives at the floor and ceiling. An ASV pressure support viewer, in the family of OSCAR companions.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -370,6 +371,41 @@ function nightMetrics(ps, dt, minPS, maxPS, tol) {
   };
 }
 
+/* How PS arrives at each rail. An arrival is the first sample inside a rail's tolerance band after a trip
+   of at least ARRIVAL_TRIP cmH2O away from that rail. Its speed is the size of that last step over dt.
+   "Straight on" means that step ended on the rail itself (within ARRIVAL_EDGE) instead of in the band above it.
+   One O(n) pass; medians come from 0.01 cmH2O/s histograms, so nothing is sorted. */
+const ARRIVAL_TRIP = 1, ARRIVAL_EDGE = 0.06, ARRIVAL_MIN_COUNT = 5;
+function railArrivals(ps, dt, minPS, maxPS, tol) {
+  const B = 501, trip = Math.min(ARRIVAL_TRIP, (maxPS - minPS) / 2);
+  const mk = () => ({ hist: new Uint32Array(B), n: 0, straight: 0, away: 0 });
+  const fl = mk(), ce = mk();
+  const see = (r, d, v, prev) => {
+    if (d > tol) { if (d > r.away) r.away = d; return; }
+    if (r.away >= trip && prev === prev) {
+      r.hist[Math.min(B - 1, Math.round(Math.abs(v - prev) / dt * 100))]++; r.n++;
+      if (d <= ARRIVAL_EDGE) r.straight++;
+    }
+    r.away = 0;
+  };
+  let valid = 0, prev = NaN;
+  for (let i = 0; i < ps.length; i++) {
+    const v = ps[i];
+    if (v !== v) { prev = NaN; fl.away = 0; ce.away = 0; continue; }   // a gap between sessions cancels any trip in progress
+    valid++;
+    see(fl, v - minPS, v, prev); see(ce, maxPS - v, v, prev);   // distance from each rail, positive inside the range
+    prev = v;
+  }
+  const hours = valid * dt / 3600;
+  const sum = r => {
+    const ok = r.n >= ARRIVAL_MIN_COUNT;
+    let med = NaN;
+    if (ok) { const t = Math.floor(r.n / 2); let c = 0; for (let k = 0; k < B; k++) { c += r.hist[k]; if (c > t) { med = k / 100; break; } } }
+    return { count: r.n, perHour: hours ? r.n / hours : 0, speed: med, straightPct: ok && tol > ARRIVAL_EDGE ? 100 * r.straight / r.n : NaN };
+  };
+  return { floor: sum(fl), ceil: sum(ce) };
+}
+
 /* Estimated floor: the lowest PS level where the night actually dwelt (at least 1% of samples),
    so brief dips below the real minimum at session starts and ends don't drag the estimate down. */
 function dwellFloor(ps, fallback) {
@@ -457,7 +493,7 @@ function compute() {
     const minPS = s ? s.minPS : (Number.isFinite(uMin) ? uMin : n.floorEst);
     const maxPS = s ? s.maxPS : (Number.isFinite(uMax) ? uMax : near);
     const mk = minPS + "|" + maxPS + "|" + tol;
-    if (n.mk !== mk) { n.m = nightMetrics(n.ps, n.dt, minPS, maxPS, tol); n.mk = mk; }
+    if (n.mk !== mk) { n.m = nightMetrics(n.ps, n.dt, minPS, maxPS, tol); n.m.arr = railArrivals(n.ps, n.dt, minPS, maxPS, tol); n.mk = mk; }
     const m = n.m;
     if (m.hours < minH) continue;
     const tag = s ? `PS ${fmt(s.minPS)}–${fmt(s.maxPS)}` + (s.epap != null ? `, EPAP ${fmt(s.epap)}` : "") : null;
@@ -851,6 +887,11 @@ function drawRoom(jump) {
   kick();
 }
 
+/* Rail arrivals as tile text. Too few trips to summarise shows as n/a, with the count in the hint. */
+const arrivalText = a => Number.isFinite(a.speed) ? fmt(a.speed, 2) + " cmH₂O/s" : "n/a";
+const arrivalHint = (a, rail) => Number.isFinite(a.speed)
+  ? `Median last step in, over ${a.count} trips` + (Number.isFinite(a.straightPct) ? `. ${fmt(a.straightPct, 0)} % went straight onto the ${rail}; the rest eased in` : "")
+  : `Only ${a.count} trip${a.count === 1 ? "" : "s"} of ${ARRIVAL_TRIP} cmH₂O or more ended here; ${ARRIVAL_MIN_COUNT} are needed`;
 function drawNight() {
   const r = state.rows[state.sel];
   if (!r) { $("tiles").innerHTML = ""; Plotly.purge("trace"); Plotly.purge("phase"); return; }
@@ -860,6 +901,8 @@ function drawNight() {
     ["Recorded", fmt(r.hours) + " h", "Time with pressure data"],
     ["Time on the floor", fmt(r.floorPct) + " %", "Share of the night PS sat at its minimum"],
     ["Time on the ceiling", fmt(r.ceilPct) + " %", "Share of the night PS sat at its maximum"],
+    ["Arriving at the floor", arrivalText(r.arr.floor), arrivalHint(r.arr.floor, "floor")],
+    ["Arriving at the ceiling", arrivalText(r.arr.ceil), arrivalHint(r.arr.ceil, "ceiling")],
     ["How much PS moved", fmt(r.travel, 2) + " cmH₂O/min", "Ups and downs added together"],
     ["Typical push", fmt(r.runSec) + " s", "Average time PS kept going one way before reversing"],
     ["PS limits", fmt(r.minPS) + "–" + fmt(r.maxPS), { "STR.edf": "From the machine's settings file", observed: "Estimated from the data", typed: "Typed under Rail settings" }[r.src]],
@@ -932,6 +975,12 @@ const CSV_COLS = [
   ["cloud_cells_used", "Cloud: number of fixed-grid cells the night visited."],
   ["ps_step_cmh2o", "Smallest PS change the file can record: the finer of the inspiratory and expiratory pressure channels' steps, from the EDF header's scaling."],
   ["pct_moves_single_step", "Of the samples where PS changed, the percent that changed by one recording step (between 0.5 and 1.5 times ps_step_cmh2o). High values mean PS was dithering by the smallest possible amount, which can come from how a machine or firmware logs rather than from therapy."],
+  ["floor_arrivals_per_hr", "Rail arrivals: how many times an hour PS came back to the floor after a trip of at least 1 cmH2O away from it. An arrival is the first 2-second sample inside the rail tolerance of the floor."],
+  ["floor_arrival_speed_cmh2o_per_s", "Rail arrivals: median speed of the last step into the floor band (that step's size over 2 seconds). Lower: PS slowed before reaching the floor. Blank with fewer than 5 arrivals."],
+  ["floor_pct_arrivals_straight_on", "Rail arrivals: percent of floor arrivals whose last step ended on the floor itself (within 0.06 cmH2O) instead of in the tolerance band above it. The remainder eased in. Blank with fewer than 5 arrivals or a rail tolerance of 0.06 or less."],
+  ["ceiling_arrivals_per_hr", "Rail arrivals: as floor_arrivals_per_hr, for the ceiling."],
+  ["ceiling_arrival_speed_cmh2o_per_s", "Rail arrivals: as floor_arrival_speed, for the ceiling. Blank with fewer than 5 arrivals, which is common when PS rarely reaches its maximum."],
+  ["ceiling_pct_arrivals_straight_on", "Rail arrivals: as floor_pct_arrivals_straight_on, for the ceiling."],
   ["machine", "Machine serial and model/version codes from the PLD file header (SRN, MID, VID). Several are listed if sessions that night came from different machines or firmware."]
 ];
 const CSV_HEAD = CSV_COLS.map(c => c[0]);
@@ -942,6 +991,7 @@ function csvRow(r) {
     r.travel.toFixed(3), r.runSec.toFixed(2), k.L.toFixed(2), k.R.toFixed(2), k.Tx.toFixed(2), k.Ty.toFixed(3), k.Bx.toFixed(2), (-k.By).toFixed(3),
     Number.isFinite(ratio) ? ratio.toFixed(3) : "",
     ...(() => { const c = nightCloud(r.night); return c.n ? [c.psMean.toFixed(3), c.psSd.toFixed(3), c.slewSd.toFixed(4), c.slewSkew.toFixed(3), c.corr.toFixed(3), c.quietPct.toFixed(2), c.entropy.toFixed(3), c.cellsUsed, c.step.toFixed(3), c.singleStepPct.toFixed(2)] : ["", "", "", "", "", "", "", "", "", ""]; })(),
+    ...[r.arr.floor, r.arr.ceil].flatMap(a => [a.perHour.toFixed(2), Number.isFinite(a.speed) ? a.speed.toFixed(2) : "", Number.isFinite(a.straightPct) ? a.straightPct.toFixed(1) : ""]),
     q(r.night.machine || "")].join(",");
 }
 /* The cloud itself: one row per night per occupied cell of the fixed grid. */
@@ -987,9 +1037,10 @@ ${eras || "- None marked."}
 - When limit_source is "observed", the limits are estimates: the floor is the lowest PS level that night spent at least 1% of its time at, the ceiling the highest PS within a week either side.
 - The kite reflects the whole loop (breathing plus machine). A change in it can come from the machine's response, from breathing itself, or both.
 - Resting on the floor through stable breathing is normal for ASV. No value here has an established good or bad range.
+- The rail arrival columns are new in v0.6 and the least tested. They see only the last 2-second step into a rail, which is about half a breath, and a step that the rail itself cut short looks smaller than the move the machine was making. Compare them between nights at the same rail tolerance; they have no established good or bad range either.
 `;
 }
-const HEADROOM_VERSION = "v0.5.3";
+const HEADROOM_VERSION = "v0.6.0";
 
 /* A stand-alone picture of one night: slice, rails, shape, axes and the numbers beside it. */
 function nightCanvas(r) {
